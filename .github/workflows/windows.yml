@@ -5,6 +5,8 @@ on:
     tags: ['windows-v*']
     paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
+    inputs:
+      panel_only: {description: 只测翻译面板, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: "windows-${{ github.ref }}", cancel-in-progress: true}
 env:
@@ -16,6 +18,7 @@ env:
   PYTHONUTF8: '1'
 jobs:
   rust:
+    if: ${{ !inputs.panel_only }}
     runs-on: windows-2025
     timeout-minutes: 120
     strategy:
@@ -43,6 +46,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: "rust-${{ matrix.arch }}", path: "${{ runner.temp }}/msime-rust/", if-no-files-found: error, retention-days: 5}
   assets:
+    if: ${{ !inputs.panel_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

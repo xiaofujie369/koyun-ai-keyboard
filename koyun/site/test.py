@@ -20,6 +20,8 @@ try:
         except OSError: time.sleep(.1)
     assert "安装包还在编译" in go("/")[1] and go("/download")[0] == 404
     for v in ("0.9.0", "0.10.0"): (tmp / "files" / f"KoyunKeyboard_Setup_v{v}.exe").write_bytes(b"MZ" * 9)
+    (tmp / "files/guide").mkdir(); (tmp / "files/guide/1-login.webp").write_bytes(b"RIFF")
+    assert "从拿到密钥" in go("/guide")[1] and go("/files/guide/1-login.webp")[0] == 200 and go("/files/guide/none.webp")[0] == 404 and go("/files/guide/..%2f..%2fsite.db")[0] == 404
     assert "版本 0.10.0" in go("/")[1] and "{{" not in go("/")[1]
     s, _, h = go("/download"); assert s == 302 and h["Location"] == "/files/KoyunKeyboard_Setup_v0.10.0.exe"
     go("/download"); go("/download", ip="2.2.2.2"); go("/download", User_Agent="Googlebot")

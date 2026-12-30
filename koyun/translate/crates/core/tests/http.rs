@@ -122,6 +122,7 @@ async fn stalls_time_out_and_dead_ports_fail() {
     assert_eq!(chat(&ep).await.0, Err(Error::Interrupted));
     let mut dead = ep.clone();
     dead.base_url = "http://127.0.0.1:1/v1".into();
+    dead.timeout = Duration::from_secs(20); // Windows 连不上时会自己重试约 2 秒
     assert_eq!(chat(&dead).await.0, Err(Error::Connect));
 }
 

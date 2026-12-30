@@ -96,8 +96,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/": return self.send(200, page(), Cache_Control="no-cache", Content_Security_Policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'")
+        if path == "/guide": return self.send(200, (HERE / "guide.html").read_text("utf-8"), Cache_Control="no-cache", Content_Security_Policy="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'")
         if path == "/healthz": return self.send(200, "ok", "text/plain")
-        if path == "/robots.txt": return self.send(200, "User-agent: *\nDisallow: /download\nDisallow: /files/\nDisallow: /admin\n", "text/plain")
+        if path == "/robots.txt": return self.send(200, "User-agent: *\nDisallow: /download\nDisallow: /files/\nAllow: /files/guide/\nDisallow: /admin\n", "text/plain")
         if path == "/admin": return self.send(200, admin(), Cache_Control="no-store") if self.allowed() else None
         r = latest()
         if path == "/download" and r:
@@ -112,6 +113,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header("Content-Type", "application/octet-stream"); self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size)); self.end_headers()
                 if self.command != "HEAD": shutil.copyfileobj(f, self.wfile)
             return
+        if (m := re.fullmatch(r"/files/(guide/[\w-]+\.(webp|mp4))", path)) and (FILES / m[1]).is_file(): return self.send(200, (FILES / m[1]).read_bytes(), {"webp": "image/webp", "mp4": "video/mp4"}[m[2]])
         self.send(404, "没有这个页面", "text/plain; charset=utf-8")
     def do_POST(self):
         try: size = int(self.headers.get("Content-Length", ""))
