@@ -25,7 +25,7 @@ inline std::wstring error_message(std::wstring_view code, bool probe = false) {
     return L"网盘上的词库比本机读到过的旧，或者被删改过。如果是你自己清理了网盘上的文件夹，请确认网盘现状并恢复同步。本机词条保留，但未上传的删除可能重新合并回来。";
   if (code == L"dictionary_sync_unsupported")
     return probe ? L"这个网盘不支持词库同步需要的文件操作（独占创建、列目录），请换一个 WebDAV 服务或文件夹。"
-                 : L"网盘上的词库是更新版本的格式，请先更新水杉输入法。";
+                 : L"网盘上的词库是更新版本的格式，请先更新Koyun 输入法。";
   if (code == L"dictionary_sync_corrupt")
     return L"网盘上的词库记录损坏了，自动同步已暂停。";
   if (code == L"dictionary_sync_storage")
@@ -52,7 +52,7 @@ inline constexpr std::wstring_view explanation =
 
 // 服务器地址一行的说明：客户端在这个文件夹下自己建 msime-dictionary，与云剪贴板的 msime-clipboard 互不相干。
 inline constexpr std::wstring_view url_note =
-    L"坚果云填 https://dav.jianguoyun.com/dav/ 即可，水杉会在里面自动建 msime-dictionary 文件夹，不用自己先建；其他网盘填它给的 WebDAV 地址。使用 HTTPS 地址，证书要由公网信任的机构签发；仅本机回环地址允许 HTTP。";
+    L"坚果云填 https://dav.jianguoyun.com/dav/ 即可，Koyun会在里面自动建 msime-dictionary 文件夹，不用自己先建；其他网盘填它给的 WebDAV 地址。使用 HTTPS 地址，证书要由公网信任的机构签发；仅本机回环地址允许 HTTP。";
 
 // 已保存时配置组末的一句：设备身份绑定地址和账号。
 inline std::wstring saved_note(std::wstring_view url) {

@@ -264,6 +264,7 @@ impl Edition {
             Self::FULL_ID => Some(include_str!(
                 "../../../resources/desktop-dictionary.lock.json"
             )),
+            "koyun" => Some(include_str!("../../../resources/editions/koyun.lock.json")),
             "pinyin" => Some(include_str!("../../../resources/editions/pinyin.lock.json")),
             "wubi" => Some(include_str!("../../../resources/editions/wubi.lock.json")),
             "zhuyin" => Some(include_str!("../../../resources/editions/zhuyin.lock.json")),
@@ -616,7 +617,8 @@ mod tests {
                 "zhuyin",
                 "japanese",
                 "vietnamese",
-                "tibetan"
+                "tibetan",
+                "koyun"
             ]
         );
         assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), ids.len());

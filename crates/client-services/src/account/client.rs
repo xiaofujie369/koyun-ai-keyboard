@@ -153,6 +153,10 @@ impl BackendAccountClient {
         allow_http_loopback: bool,
         agent: &str,
     ) -> Result<Self, AccountError> {
+        // Koyun：不连接任何上游服务器。账号、遥测、公告、社区都只经这里建客户端，正式源站一律拒绝；测试回环不受影响。
+        if !allow_http_loopback {
+            return Err(AccountError::Unavailable);
+        }
         let origin = Url::parse(origin).map_err(|_| AccountError::Invalid)?;
         let valid_scheme = origin.scheme() == "https"
             || (allow_http_loopback
@@ -2505,6 +2509,7 @@ mod proxy_cache_tests {
     use std::net::TcpListener;
 
     #[test]
+    #[ignore = "Koyun 不连接上游账号服务器，正式源站的客户端不再可建"]
     fn long_lived_account_clients_switch_proxy_on_the_next_request() {
         const CHILD: &str = "MSIME_ACCOUNT_PROXY_CACHE_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
@@ -2607,5 +2612,19 @@ mod proxy_cache_tests {
                 .all(|request| request.starts_with("CONNECT ")
                     && !request.to_ascii_lowercase().contains("authorization:")));
         }
+    }
+}
+
+#[cfg(test)]
+mod koyun_tests {
+    use super::*;
+
+    #[test]
+    fn koyun_never_builds_a_client_for_the_upstream_server() {
+        assert!(matches!(BackendAccountClient::new(), Err(AccountError::Unavailable)));
+        assert!(matches!(
+            BackendAccountClient::with_user_agent("msime-windows/0.1.0 (Koyun; Windows)"),
+            Err(AccountError::Unavailable)
+        ));
     }
 }

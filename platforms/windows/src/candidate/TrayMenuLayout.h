@@ -246,8 +246,8 @@ toolbar_utility_menu_items(const TrayMenuCapabilities &capabilities) {
   row(TrayMenuCommand::OpenSettings, "打开设置…", capabilities.settings);
   row(TrayMenuCommand::CheckForUpdates, "检查更新…", capabilities.settings);
   separator();
-  row(TrayMenuCommand::OpenPromotion, "宣传水杉输入法", true);
-  row(TrayMenuCommand::OpenWebsite, "访问 msime.app", true);
+  row(TrayMenuCommand::OpenPromotion, "翻译输入…", true);
+  row(TrayMenuCommand::OpenWebsite, "Koyun 项目主页", true);
   row(TrayMenuCommand::OpenHelp, "使用帮助…", capabilities.settings);
   row(TrayMenuCommand::OpenAbout, "关于" + capabilities.product_name + "…",
       capabilities.settings);
@@ -257,7 +257,7 @@ toolbar_utility_menu_items(const TrayMenuCapabilities &capabilities) {
   return items;
 }
 // 官网地址，与 macOS 工具栏菜单的「访问 msime.app」相同。
-inline constexpr const wchar_t *toolbar_website_url = L"https://msime.app/";
+inline constexpr const wchar_t *toolbar_website_url = L"https://github.com/xiaofujie369/koyun-ai-keyboard";
 // Shortcuts the TIP binds itself (KeyEventSink.cpp and the preserved keys in CompositionProcessorEngine.cpp); they are fixed, unlike the CN/EN key.
 inline constexpr const char *tray_menu_fullwidth_hint = "Ctrl + Shift + Space";
 inline constexpr const char *tray_menu_punctuation_hint = "Ctrl + .";
@@ -405,10 +405,7 @@ tray_menu_items(const TrayMenuCapabilities &capabilities,
        capabilities.voice_input, false, false);
   separator();
   // 云剪贴板和云词库紧接在表情所在的工具条之后，macOS 把它们排在表情面板之后、屏幕键盘之前；工具条放不下第六、七格，各占一行。云剪贴板面板像表情面板的剪贴板页一样把条目输入编辑器。
-  row(TrayMenuCommand::OpenCloudClipboard, "云剪贴板…",
-      capabilities.cloud_clipboard, false);
-  row(TrayMenuCommand::OpenCloudDictionary, "云词库…",
-      capabilities.cloud_dictionary, false);
+  row(TrayMenuCommand::OpenPromotion, "翻译输入…", true, false);
   // 今天有卡在等、没在组字、共享应用在场时才列出，没有就不占一行：这是被动的提醒，不是一个总在那里的入口。文案和条件与 macOS 输入菜单、Linux 菜单相同（common/VocabularyDueMenu.h）。
   if (capabilities.vocabulary_panel)
     if (auto label = vocabulary_due::menu_label(state.vocabulary_due, state.composing))

@@ -16,11 +16,11 @@ inline constexpr std::size_t settings_document_limit = std::size_t{1} << 20;
 // msime_client_import_settings 失败时的错误码换成给用户看的说明。认不出的错误码（存储错误）一律说成写入失败：导入失败时 host-api 什么也没写，原有设置不变。
 inline std::wstring settings_import_error_message(std::string_view code) {
   if (code == "settings_document_invalid")
-    return L"无法导入这个文件：它不是水杉输入法导出的设置文件。";
+    return L"无法导入这个文件：它不是Koyun 输入法导出的设置文件。";
   if (code == "settings_document_macos")
     return L"无法导入这个文件：它是 macOS 版设置窗口导出的文件，其中的设置 Windows 版无法读取。";
   if (code == "settings_document_unsupported")
-    return L"无法导入这个文件：文件里的设置无法识别，可能来自更新版本的水杉输入法，或者已经被改动过。";
+    return L"无法导入这个文件：文件里的设置无法识别，可能来自更新版本的Koyun 输入法，或者已经被改动过。";
   if (code == "settings_conflict")
     return L"设置没有导入：设置刚在其他窗口中更新过，已重新读取当前设置，请再导入一次。";
   return L"设置没有导入：无法写入设置，请稍后重试。原有设置保持不变。";

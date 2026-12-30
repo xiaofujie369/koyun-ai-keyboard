@@ -1066,7 +1066,7 @@ int wmain(int argc, wchar_t **argv) {
           });
           break;
         } catch (...) {
-          if (MessageBoxW(nullptr, L"运行资源未能准备完成。请确认安装文件完整、数据目录可写，然后重试。", L"水杉输入法首次准备", MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) != IDRETRY)
+          if (MessageBoxW(nullptr, L"运行资源未能准备完成。请确认安装文件完整、数据目录可写，然后重试。", L"Koyun 输入法首次准备", MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) != IDRETRY)
             throw;
         }
       }
@@ -1137,7 +1137,8 @@ int wmain(int argc, wchar_t **argv) {
     // Usage reporting, on unless the user turned usage_reporting off: one session per Server process, kept in this Windows user's %LOCALAPPDATA%\MSIME. begin closes the previous session (session_crash only when it left a crash record) and queues today's active; it is file I/O only. Delivery runs on a thread that is never joined, so an unreachable endpoint cannot delay the Server and exiting mid-request only leaves the events queued for the next start.
     startup_stage = "telemetry";
     std::optional<msime::telemetry::ConsentObserver> reporting_observer;
-    if (const auto telemetry_directory = edition_telemetry_directory(); !telemetry_directory.empty()) {
+    // Koyun：不收集任何使用统计或崩溃记录。
+    if (const auto telemetry_directory = edition_telemetry_directory(); false && !telemetry_directory.empty()) {
       // 持久偏好与队列绑定同一授权代次；观察不等待网络，迟到的发布回调不覆盖当前授权。
       msime::telemetry::begin({"windows", MSIME_WINDOWS_VERSION, telemetry_directory, std::nullopt, config.state_root});
       reporting_observer.emplace();
@@ -1145,7 +1146,8 @@ int wmain(int argc, wchar_t **argv) {
     }
     // The user's anonymous MSIME account is registered on the first run after install, as on every other platform; once anonymous-session.json exists this is a file read. It runs off the main thread for the same reason as the telemetry event, and a failure (offline, rate limited) is simply retried on the next start.
     startup_stage = "anonymous_account";
-    if (const auto account = anonymous_account_directory(); production && !account.empty()) {
+    // Koyun：不注册匿名账号。
+    if (const auto account = anonymous_account_directory(); false && production && !account.empty()) {
       // 选了「水杉账号」时候选释义用这个目录里的会话：设置应用登录的账号优先，没有登录时用这里注册的匿名账号。
       const auto utf8_directory = account.u8string();
       const std::string directory(utf8_directory.begin(), utf8_directory.end());
@@ -2039,6 +2041,28 @@ int wmain(int argc, wchar_t **argv) {
     });
     const ShellLaunchContext shell_context =
         server_shell_context(config.state_root, config_path, production);
+    // Koyun 翻译面板与 Server 同目录；文件缺失时返回 false，托盘行保持未处理。
+    const auto launch_koyun_translate = [](const wchar_t *argument) {
+      wchar_t module[MAX_PATH]{};
+      const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
+      if (length == 0 || length >= MAX_PATH)
+        return false;
+      const auto executable = std::filesystem::path(module).parent_path() / L"KoyunTranslate.exe";
+      // 前台权交给面板，否则 Windows 不让它把自己的窗口放到最前。
+      AllowSetForegroundWindow(ASFW_ANY);
+      std::wstring command_line = L"\"" + executable.wstring() + L"\" " + argument;
+      STARTUPINFOW startup{};
+      startup.cb = sizeof(startup);
+      PROCESS_INFORMATION process{};
+      if (!CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr, FALSE, 0,
+                          nullptr, executable.parent_path().c_str(), &startup, &process))
+        return false;
+      CloseHandle(process.hThread);
+      CloseHandle(process.hProcess);
+      return true;
+    };
+    if (production)
+      (void)launch_koyun_translate(L"--background");
     const auto launch_shell = [&](const ShellSurfaceRequest &request) {
       const auto executable =
           shell_executable(shell_directory, configured_shell, request);
@@ -2171,10 +2195,9 @@ int wmain(int argc, wchar_t **argv) {
             return open_system_emoji_panel();
           if (command == TrayMenuCommand::OpenWebsite)
             return open_web_page(toolbar_website_url);
-          if (command == TrayMenuCommand::OpenPromotion) {
-            constexpr wchar_t text[] = L"水杉输入法\n一款博采众长的输入法，目前正在广纳言路，茁壮成长中\n官网：https://msime.app/\nGit 项目：https://github.com/metasequoiaime/msime";
-            return msimeui::NativeTextInputTarget::Capture().Insert(text);
-          }
+          // Koyun 翻译面板：单实例，已在后台时由它自己呼出窗口。
+          if (command == TrayMenuCommand::OpenPromotion)
+            return launch_koyun_translate(L"--open");
           // 繁体输出和工具栏的简繁按钮、Ctrl+Shift+F 走同一个工作线程，翻转存储的 traditional_chinese_output。
           if (command == TrayMenuCommand::ToggleTraditionalOutput)
             return character_set_clicks.submit(CharacterSetClick{{}, command_foreground});

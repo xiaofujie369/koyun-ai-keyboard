@@ -367,7 +367,7 @@ const VOICE_RUNTIME_MACOS_LOCK: &str =
 pub const MACOS_VOICE_RUNTIME_LIBRARY: &str = "libsherpa-onnx-c-api.dylib";
 /// 重签的 macOS 语音运行库发布在本仓库的 Release 下，锁文件的 `release_tag` 接在后面。
 const MACOS_VOICE_RUNTIME_RELEASES: &str =
-    "https://github.com/metasequoiaime/msime/releases/download/";
+    "https://github.com/metasequoiaime/msime/releases/download/"; // 只在 macOS 使用
 
 /// 读语言词库包里 `msime-<方案>.db` 的输入方案，即偏好里的方案名。
 const LANGUAGE_DICTIONARY_SCHEMES: [&str; 3] = ["cantonese", "zhuyin", "stroke"];
@@ -1290,7 +1290,8 @@ pub fn list(state_root: &Path) -> Vec<ResourcePackStatus> {
 /// 本项目自己的下载镜像前缀，按顺序排在用户镜像之后、锁文件原地址之前。形式与用户镜像相同（`https://mirror/` 加原地址）。镜像只提供字节，完整性始终按编译进来的锁文件校验。
 ///
 /// `dl.msime.app` 是 Cloudflare R2 前面的一个 Worker（msime-web 的 README「国内镜像」）：国内连 GitHub Release 常常只有几十 KB/s。`gh/` 下按原地址存放放行名单里的文件（msime-dictionary、chinese-ime-lm 和 sherpa-onnx 的 release 资产，以及钉在提交上的 msime-engine raw 文件），没缓存过的由 Worker 从 GitHub 取一次后留存。名单之外的地址镜像答 403，按换源规则落到原地址。
-pub const PROJECT_MIRRORS: &[&str] = &["https://dl.msime.app/gh/"];
+// Koyun：不经上游镜像，资源直接从 GitHub 按锁定的 SHA-256 下载。
+pub const PROJECT_MIRRORS: &[&str] = &[];
 
 /// 一个文件依次尝试的镜像前缀：先是用户填的 `mirrors`（空串跳过），再是 [`PROJECT_MIRRORS`]；都失败后用锁文件里的原地址。
 pub fn download_prefixes<'a>(mirrors: &[&'a str]) -> Vec<&'a str> {

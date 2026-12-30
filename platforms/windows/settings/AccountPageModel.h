@@ -260,7 +260,7 @@ inline std::wstring zh_date(int year, int month, int day) {
 }
 
 // 未登录时那张登录卡片的标题和说明（`account-page.tsx` 桌面那一支，宿主有 `settingsSync`）：没选验证码方式时是欢迎，选了以后标题换成「邮箱登录」或「手机号登录」，说明换成验证码那句。
-constexpr std::wstring_view sign_in_welcome = L"欢迎来到水杉";
+constexpr std::wstring_view sign_in_welcome = L"欢迎来到Koyun";
 constexpr std::wstring_view sign_in_description =
     L"登录后在设备之间同步设置和词库，还可以发布你的候选窗口皮肤";
 constexpr std::wstring_view sign_in_code_description = L"我们会发送一个 6 位验证码完成登录";
@@ -314,7 +314,7 @@ inline std::wstring qq_link_message(std::wstring_view code) {
 }
 
 constexpr std::wstring_view qq_link_note =
-    L"在水杉输入法的 QQ 群里 @机器人 发 /bind，把收到的 8 位绑定码填在这里。绑定后发 /stats "
+    L"在Koyun 输入法的 QQ 群里 @机器人 发 /bind，把收到的 8 位绑定码填在这里。绑定后发 /stats "
     L"能看到你的打字数据（先在「打字统计」页打开「上传到云端」）；机器人在群里的回复所有人都看得到。";
 // 已有绑定时卡片标题下的说明（换掉 `qq_link_note`），和绑定成功后的那一句。
 constexpr std::wstring_view qq_link_bound =

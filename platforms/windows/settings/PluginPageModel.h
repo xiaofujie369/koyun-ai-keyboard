@@ -751,7 +751,7 @@ inline std::wstring error_message(std::wstring_view code, std::wstring const &de
   if (code == L"plugin_script_changed")
     return L"这个插件的内容在你打开之后变了，页面已经重新读取，请看过现在的内容再试。";
   if (code == L"plugin_script_grants_format")
-    return L"授权文件是更新版本的水杉输入法写的，这个版本不能修改它。";
+    return L"授权文件是更新版本的Koyun 输入法写的，这个版本不能修改它。";
   if (code == L"plugin_script_grant_invalid")
     return L"授权不符合要求" + reason + L"。";
   if (code == L"plugin_script_missing")
@@ -759,7 +759,7 @@ inline std::wstring error_message(std::wstring_view code, std::wstring const &de
   if (code == L"plugin_script_setting_invalid")
     return L"设置没有保存：值不符合插件的要求" + reason + L"。";
   if (code == L"plugin_script_settings_format")
-    return L"设置文件是更新版本的水杉输入法写的，这个版本不能修改它。";
+    return L"设置文件是更新版本的Koyun 输入法写的，这个版本不能修改它。";
   if (code == L"storage")
     return L"插件的数据读写失败，请检查数据目录的权限。";
   if (code == L"mention_invalid")

@@ -98,7 +98,7 @@ inline std::wstring update_launch_error(InstallerLaunch result) {
   case InstallerLaunch::untrusted:
     return L"安装包没有有效的代码签名，没有启动。请用下面的按钮手动下载并核对。";
   case InstallerLaunch::publisher:
-    return L"安装包不是由水杉输入法的发布者签名的，没有启动。请用下面的按钮手动下载并核对。";
+    return L"安装包不是由Koyun 输入法的发布者签名的，没有启动。请用下面的按钮手动下载并核对。";
   case InstallerLaunch::revoked:
     return L"安装包的签名证书已被吊销，没有启动。请等待新版本。";
   case InstallerLaunch::failed:

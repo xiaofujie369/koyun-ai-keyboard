@@ -20,12 +20,12 @@ pub mod background;
 
 /// 仓库的发布列表，最新的在前；一页就能装下所有平台近期的发布。
 pub const RELEASES_URL: &str =
-    "https://api.github.com/repos/metasequoiaime/msime/releases?per_page=100";
+    "https://api.github.com/repos/xiaofujie369/koyun-ai-keyboard/releases?per_page=100";
 /// 每日构建通道另外读的滚动 `nightly` 发布。它是很久以前建的、之后原地更新，在按建立时间排序的发布列表里会被挤出第一页，所以单独按 tag 取。
 pub const NIGHTLY_RELEASE_URL: &str =
-    "https://api.github.com/repos/metasequoiaime/msime/releases/tags/nightly";
+    "https://api.github.com/repos/xiaofujie369/koyun-ai-keyboard/releases/tags/nightly";
 /// 仓库所有发布页面所在的地址；不在它下面的发布 URL 一律不提供。
-pub const RELEASES_PAGE_URL: &str = "https://github.com/metasequoiaime/msime/releases";
+pub const RELEASES_PAGE_URL: &str = "https://github.com/xiaofujie369/koyun-ai-keyboard/releases";
 /// 滚动的每日构建发布的 tag。
 const NIGHTLY_TAG: &str = "nightly";
 /// `scripts/publish-nightly.py` 写在 nightly 正文末尾的状态块的开头，到下一个 `\n-->` 为止是 JSON。
@@ -692,6 +692,9 @@ fn is_edition_id(id: &str) -> bool {
 /// 该版本 Windows 安装程序的文件名前缀，匹配时不区分大小写：`full`（以及未给出版本时）为 `MetasequoiaIME-Full_Setup_v`，五笔版为 `MetasequoiaIME-Wubi_Setup_v`。不是合法版本 id 时为 `None`。`scripts/test-editions.py` 推导出同样的名字。
 fn edition_installer_prefix(edition: Option<&str>) -> Option<String> {
     let id = edition.unwrap_or("full");
+    if id == "koyun" {
+        return Some("KoyunKeyboard_Setup_v".to_owned());
+    }
     let mut characters = id.chars();
     let first = characters.next()?;
     is_edition_id(id).then(|| {

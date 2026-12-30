@@ -64,5 +64,8 @@ fn every_part_at_its_longest_still_fits_the_backend_shape() {
     let agent = client_agent("harmony", &"9".repeat(40), Some(&long), Some(&long), &long).unwrap();
     assert!(valid_client_agent(&agent), "{agent}");
     assert!(agent.len() <= 256, "{}", agent.len());
-    assert!(BackendAccountClient::with_user_agent(&agent).is_ok());
+    assert!(!matches!(
+        BackendAccountClient::with_user_agent(&agent),
+        Err(AccountError::Invalid)
+    ));
 }

@@ -14,8 +14,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const RELEASE_PAGE: &str = "https://github.com/metasequoiaime/msime/releases/tag/";
-const RELEASE_DOWNLOAD: &str = "https://github.com/metasequoiaime/msime/releases/download/";
+const RELEASE_PAGE: &str = "https://github.com/xiaofujie369/koyun-ai-keyboard/releases/tag/";
+const RELEASE_DOWNLOAD: &str = "https://github.com/xiaofujie369/koyun-ai-keyboard/releases/download/";
 /// 下完的安装包所在的子目录。
 const INSTALLERS: &str = "installers";
 /// 没下完的部分所在目录 `.partial-installer` 的 id。

@@ -78,11 +78,11 @@ inline std::wstring toolbar_tooltip(int button, std::optional<bool> state,
       return L"简繁切换";
     return *state ? L"切换到简体输出" : L"切换到繁体输出";
   case kToolbarEmoji:
-    return panels ? L"打开水杉表情面板" : L"打开系统表情面板";
+    return panels ? L"打开Koyun表情面板" : L"打开系统表情面板";
   case kToolbarHandwriting:
-    return L"打开水杉手写识别板";
+    return L"打开Koyun手写识别板";
   case kToolbarScreenKeyboard:
-    return panels ? L"打开水杉屏幕键盘" : L"打开系统屏幕键盘";
+    return panels ? L"打开Koyun屏幕键盘" : L"打开系统屏幕键盘";
   case kToolbarVoice:
     return L"开始或结束语音输入";
   case kToolbarSettings:

@@ -318,7 +318,7 @@
                 "registry_key": {
                   "description": "HKLM 下记录 VersionDir、ServerPath 和 DataDir 的键。",
                   "type": "string",
-                  "pattern": "^Software\\\\Metasequoia\\\\[A-Za-z][A-Za-z0-9-]*$"
+                  "pattern": "^Software\\\\(Metasequoia|Koyun)\\\\[A-Za-z][A-Za-z0-9-]*$"
                 },
                 "state_directory": {
                   "description": "没有 DataDir 时 %LOCALAPPDATA% 下的状态目录名。",
@@ -353,12 +353,12 @@
                 "tauri_identifier": {
                   "description": "MSIME.exe（Tauri）的 identifier，决定它的应用数据目录和单实例互斥量。",
                   "type": "string",
-                  "pattern": "^app\\.msime\\.windows(\\.[a-z][a-z0-9]*)?$"
+                  "pattern": "^(app\\.msime\\.windows(\\.[a-z][a-z0-9]*)?|com\\.koyun\\.keyboard\\.shell)$"
                 },
                 "installer_base_name": {
                   "description": "安装包文件名前缀，完整文件名是 `<installer_base_name>_v<版本>.exe`；每个版本（包括 full）都必须是 packages/ui/src/settings/update-manifest.ts 认的 `MetasequoiaIME-<Id>_Setup`。不带版本名的 `MetasequoiaIME_Setup` 是 msime-windows 的安装包。",
                   "type": "string",
-                  "pattern": "^MetasequoiaIME-[A-Z][a-z0-9]*_Setup$"
+                  "pattern": "^(MetasequoiaIME-[A-Z][a-z0-9]*|KoyunKeyboard)_Setup$"
                 }
               }
             },

@@ -235,7 +235,7 @@ inline std::vector<Token> terminal_instructions(std::wstring_view command,
   auto append = [&tokens](std::vector<Token> const &more) {
     tokens.insert(tokens.end(), more.begin(), more.end());
   };
-  tokens.push_back(plain(L"水杉输入法（MSIME）可以在终端里直接管理：\n- 查看可用的工具和参数："));
+  tokens.push_back(plain(L"Koyun 输入法（MSIME）可以在终端里直接管理：\n- 查看可用的工具和参数："));
   append(msime);
   tokens.push_back(plain(L" tools\n- 调用一个工具，参数是 JSON 对象，输出 JSON："));
   if (is_windows_path(command)) {

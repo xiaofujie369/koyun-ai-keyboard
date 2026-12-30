@@ -66,7 +66,7 @@ inline std::vector<SystemInfoEntry> system_info_entries(std::wstring_view app_ve
 
 // 「复制系统信息」放进剪贴板的文本：一行标题，然后每项一行「名称：值」，以 LF 连接，贴进问题报告里直接可读。
 inline std::wstring system_info_text(std::vector<SystemInfoEntry> const &entries) {
-  std::wstring text = L"水杉 IME 系统信息";
+  std::wstring text = L"Koyun IME 系统信息";
   for (auto const &entry : entries) {
     text.append(L"\n");
     text.append(entry.label);
@@ -77,7 +77,7 @@ inline std::wstring system_info_text(std::vector<SystemInfoEntry> const &entries
 }
 
 // 国内镜像的地址前缀（`app-resources.ts` 的 `downloadMirrorPrefix`）。
-inline constexpr std::wstring_view download_mirror_prefix = L"https://dl.msime.app/gh/";
+inline constexpr std::wstring_view download_mirror_prefix = L"";
 
 namespace detail {
 inline bool ascii_alnum(wchar_t c) {
@@ -129,6 +129,9 @@ inline std::wstring update_mirror_url(std::wstring_view release_url, std::wstrin
   for (const wchar_t c : tag)
     if (!detail::word_or(c, L".+-"))
       return {};
+  // Koyun：没有自己的下载镜像，不给出镜像地址。
+  if (download_mirror_prefix.empty())
+    return {};
   std::wstring url(download_mirror_prefix);
   url.append(owner);
   url.append(repository);
@@ -174,7 +177,7 @@ inline std::wstring update_found_status(std::wstring_view title) {
 
 // 结果块的第一句：「水杉 IME v0.3.1 已发布。」「水杉 IME 每日构建 v0.3.1（构建 123）已发布。」。西文和汉字之间留一个空格，全角括号后面不留。
 inline std::wstring update_release_headline(std::wstring_view title) {
-  std::wstring headline = L"水杉 IME " + std::wstring(title);
+  std::wstring headline = L"Koyun IME " + std::wstring(title);
   if (headline.back() != L'）')
     headline.append(L" ");
   headline.append(L"已发布。");
@@ -219,7 +222,7 @@ inline InstallerTrust installer_trust(std::optional<bool> is_signed, std::wstrin
 inline constexpr std::wstring_view cantonese_shuangpin_credit_title = L"粤语双拼键位方案";
 inline constexpr std::wstring_view cantonese_shuangpin_credit_designer = L"陳澍鋒设计";
 inline constexpr std::wstring_view cantonese_shuangpin_credit_text =
-    L"粤语双拼的键位方案由陳澍鋒（swithinchan）设计，即他的「粵語雙拼（自然碼兼容版）」，经他在 #9799 提议收入水杉输入法。水杉输入法的粤语双拼按同一套键位独立编写，不含方案仓库里的文件。";
+    L"粤语双拼的键位方案由陳澍鋒（swithinchan）设计，即他的「粵語雙拼（自然碼兼容版）」，经他在 #9799 提议收入Koyun 输入法。Koyun 输入法的粤语双拼按同一套键位独立编写，不含方案仓库里的文件。";
 inline constexpr const wchar_t *cantonese_shuangpin_scheme_repository =
     L"https://github.com/swithinchan/rime-cantonese-shuangpin";
 

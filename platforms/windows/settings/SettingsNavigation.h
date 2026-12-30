@@ -25,7 +25,7 @@ struct Page {
 inline constexpr std::size_t page_group_count = 6;
 
 // 侧栏顺序与共享设置 UI 的 `settingsNavGroups` 一致：打字、输入方式、外观、工具、数据、支持。侧栏与 macOS 一样平铺这些页面、不显示组名，组只决定顺序。桌面不列 `desktopMergedPages` 的页面；手写并进屏幕键盘，提供手写的版本叫「键盘与手写」。
-inline constexpr std::array<Page, 16> pages{{
+inline constexpr std::array<Page, 15> pages{{
     {"typing", 0, PageHost::Native, {}},
     {"lexicon", 0, PageHost::Native, {}},
     {"shortcuts", 0, PageHost::Native, {}},
@@ -39,7 +39,6 @@ inline constexpr std::array<Page, 16> pages{{
     {"ai", 3, PageHost::Native, {}},
     {"plugins", 3, PageHost::Native, {}},
     {"stats", 4, PageHost::Native, {}},
-    {"account", 4, PageHost::Native, {}},
     {"dev", 5, PageHost::Native, {}},
     {"about", 5, PageHost::Native, {}},
 }};
@@ -69,7 +68,7 @@ struct RouteAlias {
 
 // 共享路由词汇表（`client-core` 的 `host_surface::SettingsCategory`）认识的每个设置类别，映射到现在承载它的页面。每个 id 保持它在其他所有宿主上的含义：`appearance` 是候选窗口页，`skin` 是主题页。托盘会打开 `skin`、`dictionary` 和 `about`，其他桌面启动入口也用同样的名字。本窗口没有单独的社区页，社区皮肤是主题页的一个标签，所以 `community` 打开主题页；AI 对话是 AI 辅助的子页（Windows 不提供，见 README），`chat` 打开 AI 辅助。帮助与反馈和共享桌面侧栏一样并进了「关于」（`desktopMergedPages`），托盘和工具栏菜单的「帮助」「反馈」（`help`、`feedback`）都打开「关于」。
 inline constexpr std::array<RouteAlias, 23> route_aliases{{
-    {"account", "account"},
+    {"account", "typing"},
     {"chat", "ai"},
     {"community", "themes"},
     {"appearance", "candidate"},

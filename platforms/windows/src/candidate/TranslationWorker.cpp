@@ -505,7 +505,8 @@ std::optional<std::string> account_glosses(
     const auto found = negative.find(cache_id(word));
     return found != negative.end() && found->second > now;
   });
-  if (words.empty() || cancelled())
+  // Koyun：没有账号服务，候选词不发往任何默认服务器。
+  if (account_gloss_origin.empty() || words.empty() || cancelled())
     return cancelled() ? std::nullopt : std::optional<std::string>(output.dump());
   auto token = std::move(account);
   // 请求体和下面对回复的解读都在 Rust（msime_client_account_gloss 的 sans-IO 一半），这里只管 curl：bearer、10 秒超时和 Server 退出时的中止。

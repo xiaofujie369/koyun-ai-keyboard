@@ -2,12 +2,12 @@
 
 // 由 platforms/windows/scripts/edition_windows.py 从 shared/contracts/editions.json 生成，不要手改；改了版本表之后运行 `python3 platforms/windows/scripts/edition_windows.py gen` 并提交结果。
 //
-// 每个 Windows 构建必须定义且只定义一个版本选择宏（MSIME_EDITION_FULL, MSIME_EDITION_PINYIN, MSIME_EDITION_WUBI, MSIME_EDITION_JAPANESE, MSIME_EDITION_VIETNAMESE, MSIME_EDITION_TIBETAN）：CMake 按缓存变量 MSIME_EDITION 定义，WinUI 设置窗口工程按 MsimeEdition 属性定义。少了它就停在这里，而不是悄悄编成 full、去用 full 的管道和 CLSID。
+// 每个 Windows 构建必须定义且只定义一个版本选择宏（MSIME_EDITION_FULL, MSIME_EDITION_PINYIN, MSIME_EDITION_WUBI, MSIME_EDITION_JAPANESE, MSIME_EDITION_VIETNAMESE, MSIME_EDITION_TIBETAN, MSIME_EDITION_KOYUN）：CMake 按缓存变量 MSIME_EDITION 定义，WinUI 设置窗口工程按 MsimeEdition 属性定义。少了它就停在这里，而不是悄悄编成 full、去用 full 的管道和 CLSID。
 //
 // 每个版本（包括 full）的管道、事件、互斥量和窗口类名都带 `.<id>` 后缀，GUID 和路径各不相同，所以几个版本可以同时安装，两个版本的 TIP 也可以被同一个应用同时加载。不带后缀的名字和引入版本之前的那组 GUID 属于 msime-windows（edition_windows.py 的 MSIME_WINDOWS），本仓库的版本都不用，所以也能和 msime-windows 同时安装。
 
-#if (defined(MSIME_EDITION_FULL) + defined(MSIME_EDITION_PINYIN) + defined(MSIME_EDITION_WUBI) + defined(MSIME_EDITION_JAPANESE) + defined(MSIME_EDITION_VIETNAMESE) + defined(MSIME_EDITION_TIBETAN)) != 1
-#error "Define exactly one of MSIME_EDITION_FULL, MSIME_EDITION_PINYIN, MSIME_EDITION_WUBI, MSIME_EDITION_JAPANESE, MSIME_EDITION_VIETNAMESE, MSIME_EDITION_TIBETAN; platforms/windows/CMakeLists.txt does this from MSIME_EDITION"
+#if (defined(MSIME_EDITION_FULL) + defined(MSIME_EDITION_PINYIN) + defined(MSIME_EDITION_WUBI) + defined(MSIME_EDITION_JAPANESE) + defined(MSIME_EDITION_VIETNAMESE) + defined(MSIME_EDITION_TIBETAN) + defined(MSIME_EDITION_KOYUN)) != 1
+#error "Define exactly one of MSIME_EDITION_FULL, MSIME_EDITION_PINYIN, MSIME_EDITION_WUBI, MSIME_EDITION_JAPANESE, MSIME_EDITION_VIETNAMESE, MSIME_EDITION_TIBETAN, MSIME_EDITION_KOYUN; platforms/windows/CMakeLists.txt does this from MSIME_EDITION"
 #endif
 #if defined(MSIME_EDITION_FULL)
 #define MSIME_EDITION_ID "full"
@@ -261,7 +261,49 @@
 #define MSIME_EDITION_TEMPORARY_JAPANESE 0
 #define MSIME_EDITION_NEURAL_KEYBOARD 0
 #define MSIME_EDITION_HANDWRITING 0
+#elif defined(MSIME_EDITION_KOYUN)
+#define MSIME_EDITION_ID "koyun"
+#define MSIME_EDITION_IS_FULL 0
+#define MSIME_EDITION_NAME_SUFFIX L".koyun"
+#define MSIME_EDITION_DISPLAY_NAME L"Koyun \u8f93\u5165\u6cd5"
+#define MSIME_EDITION_DISPLAY_NAME_UTF8 "Koyun \350\276\223\345\205\245\346\263\225"
+#define MSIME_EDITION_TEXT_SERVICE_DESCRIPTION L"Koyun \u8f93\u5165\u6cd5"
+#define MSIME_EDITION_LANGID 0x0804
+#define MSIME_EDITION_LANGID_STRING L"0x0804"
+#define MSIME_EDITION_CLSID {0x83e8945e, 0x9ac1, 0x5783, {0xa7, 0x62, 0x99, 0x97, 0x55, 0xf9, 0x6a, 0xc3}}
+#define MSIME_EDITION_CLSID_STRING L"{83E8945E-9AC1-5783-A762-999755F96AC3}"
+#define MSIME_EDITION_PROFILE_GUID {0x27fa6526, 0x217f, 0x5fa0, {0x95, 0x89, 0x6a, 0x44, 0x49, 0x03, 0x1c, 0x6f}}
+#define MSIME_EDITION_PROFILE_GUID_STRING L"{27FA6526-217F-5FA0-9589-6A4449031C6F}"
+#define MSIME_EDITION_GUID_PRESERVE_KEY_IME_MODE {0x4eef8220, 0x2d1f, 0x5b7d, {0x8f, 0x52, 0x24, 0x26, 0xa8, 0xc6, 0xe8, 0x54}}
+#define MSIME_EDITION_GUID_PRESERVE_KEY_IME_MODE_02 {0x0d1a5d7e, 0x268a, 0x5a4b, {0x8c, 0xdf, 0x18, 0xb5, 0x03, 0x4e, 0x32, 0x2c}}
+#define MSIME_EDITION_GUID_PRESERVE_KEY_IME_MODE_03 {0x234ce7f9, 0xb3f9, 0x5a8f, {0xb9, 0x12, 0x29, 0x69, 0xbd, 0x97, 0x25, 0xce}}
+#define MSIME_EDITION_GUID_PRESERVE_KEY_ENGLISH_INPUT_MODE {0x10a4b12d, 0x38ad, 0x57a3, {0x9b, 0xf9, 0x1b, 0x9f, 0x27, 0xf7, 0x5c, 0x95}}
+#define MSIME_EDITION_GUID_PRESERVE_KEY_DOUBLE_SINGLE_BYTE {0x732419f3, 0x03f3, 0x595d, {0x9d, 0x10, 0xe5, 0x06, 0xe9, 0xfc, 0xb6, 0xeb}}
+#define MSIME_EDITION_GUID_PRESERVE_KEY_PUNCTUATION {0x2ff62621, 0x5d1b, 0x5588, {0x84, 0xec, 0xf7, 0x71, 0x14, 0x1d, 0xb6, 0x3f}}
+#define MSIME_EDITION_GUID_COMPARTMENT_DOUBLE_SINGLE_BYTE {0xbc35a13d, 0x312d, 0x5d9c, {0xae, 0x78, 0x50, 0xc7, 0x55, 0xbe, 0x5a, 0xb5}}
+#define MSIME_EDITION_GUID_COMPARTMENT_PUNCTUATION {0x8c7373a1, 0x6bbf, 0x5901, {0x88, 0x1b, 0x8f, 0x92, 0x2f, 0x87, 0x82, 0x94}}
+#define MSIME_EDITION_GUID_LANGBAR_IME_MODE {0xf12b3586, 0x3bc0, 0x5253, {0x87, 0x51, 0xda, 0x97, 0x1f, 0x3a, 0xf1, 0xf7}}
+#define MSIME_EDITION_GUID_LANGBAR_DOUBLE_SINGLE_BYTE {0x76bd1357, 0xb46d, 0x5692, {0x8f, 0x49, 0x87, 0x26, 0x2e, 0xe6, 0xa6, 0x40}}
+#define MSIME_EDITION_GUID_LANGBAR_PUNCTUATION {0x6018d699, 0xfc1c, 0x5eaf, {0xb8, 0x24, 0x53, 0xbe, 0xd8, 0x30, 0x67, 0xec}}
+#define MSIME_EDITION_GUID_DISPLAY_ATTRIBUTE_INPUT {0xe7ec1f35, 0xc39f, 0x57e2, {0xb2, 0x12, 0xb3, 0xb1, 0xe4, 0xca, 0x1f, 0x17}}
+#define MSIME_EDITION_GUID_DISPLAY_ATTRIBUTE_CONVERTED {0x27bb9eed, 0xdc5e, 0x5345, {0xb3, 0xc6, 0xd4, 0xf5, 0x3d, 0x37, 0xcf, 0x60}}
+#define MSIME_EDITION_GUID_CANDIDATE_UI_ELEMENT {0x32ba8603, 0x7c9d, 0x5a33, {0xae, 0xa4, 0x2c, 0xea, 0xf1, 0xab, 0x98, 0xbb}}
+#define MSIME_EDITION_REGISTRY_KEY L"Software\\Koyun\\KoyunKeyboard"
+#define MSIME_EDITION_STATE_DIRECTORY L"Koyun-Keyboard-Client"
+#define MSIME_EDITION_USER_DATA_DIRECTORY L"KoyunKeyboard"
+#define MSIME_EDITION_DATA_DIR_ENVIRONMENT_VARIABLE L"KOYUN_KEYBOARD_DATA_DIR"
+#define MSIME_EDITION_WATCHDOG_TASK L"Koyun Keyboard Watchdog"
+#define MSIME_EDITION_HOST_DLL L"msime_host_api_koyun.dll"
+#define MSIME_EDITION_TAURI_IDENTIFIER L"com.koyun.keyboard.shell"
+#define MSIME_EDITION_DATA_DIR_MARKER L".metasequoiaime-data.koyun"
+#define MSIME_EDITION_DEFAULT_SCHEME "quanpin"
+#define MSIME_EDITION_DEFAULT_SCHEME_W L"quanpin"
+#define MSIME_EDITION_WUBI_MIXED_PINYIN_DEFAULT 0
+#define MSIME_EDITION_INPUT_SCHEMES "quanpin", "shuangpin", "wubi", "japanese", "korean", "cantonese", "zhuyin", "vietnamese", "tibetan", "stroke"
+#define MSIME_EDITION_TEMPORARY_JAPANESE 1
+#define MSIME_EDITION_NEURAL_KEYBOARD 1
+#define MSIME_EDITION_HANDWRITING 1
 #endif
 
 // 全部有 Windows 段的版本的名字后缀，与本次构建选的是哪个版本无关：一个版本要知道别的版本的 Server 是否在运行（看它们的单实例互斥量）时用。
-#define MSIME_EDITIONS_NAME_SUFFIXES L".full", L".pinyin", L".wubi", L".japanese", L".vietnamese", L".tibetan"
+#define MSIME_EDITIONS_NAME_SUFFIXES L".full", L".pinyin", L".wubi", L".japanese", L".vietnamese", L".tibetan", L".koyun"

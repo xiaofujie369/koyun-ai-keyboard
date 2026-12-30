@@ -22,7 +22,7 @@
 #ifndef MyAppVersion
 #define MyAppVersion   "0.0.1"
 #endif
-#define MyAppPublisher "Metasequoia"
+#define MyAppPublisher "Koyun"
 #define MyAppExeName   "MetasequoiaImeServer.exe"
 #ifdef Windows7Architecture
 #if (Windows7Architecture != "x64") && (Windows7Architecture != "x86")
@@ -274,6 +274,7 @@ Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\plugin-packs
 Name: "{group}\{#MyAppName}"; \
     Filename: "{autopf}\{#MyEditionInstallDir}\server\{#MySettingsExeName}"; \
     WorkingDir: "{autopf}\{#MyEditionInstallDir}\server"
+Name: "{group}\Koyun 翻译输入"; Filename: "{autopf}\{#MyEditionInstallDir}\server\KoyunTranslate.exe"; Parameters: "--open"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
@@ -663,7 +664,7 @@ begin
   if Overlap <> '' then
   begin
     Result :=
-      '这个目录与水杉输入法另一个版本的数据目录（' + Overlap + '）重叠或互相包含。' +
+      '这个目录与Koyun 输入法另一个版本的数据目录（' + Overlap + '）重叠或互相包含。' +
       '几个版本的数据目录必须彼此独立，否则卸载其中一个版本或更换它的数据目录时，会把另一个版本的数据一起删除。请另选一个目录。';
     Exit;
   end;
@@ -675,7 +676,7 @@ begin
   end;
   if (not DirectoryIsEmpty(Directory)) and (not OwnsDataDir(Directory)) then
   begin
-    Result := '请选择一个空目录；这个目录已有文件且不属于水杉输入法。';
+    Result := '请选择一个空目录；这个目录已有文件且不属于Koyun 输入法。';
     Exit;
   end;
   { 不覆盖用户恰好已有的同名文件；从空闲名称中选一个写入再删除。}
@@ -739,8 +740,7 @@ begin
     '选择安装后哪些功能可以联网',
     '拼音切分、候选排序和词频学习全部在本机完成，不联网。' + #13#10 +
     '下面这一项会把输入内容发出设备，默认不启用，勾选后才开启。AI 联想和语音输入要你自己填入 API token，候选翻译要你在设置里选择翻译服务，之后才会发出请求。' + #13#10 +
-    'Server 首次启动时会向 api.msime.app 注册一个本机匿名水杉账号，只发送本机随机生成的标识和口令，不含输入内容，失败时下次启动重试。' + #13#10 +
-    '匿名使用统计默认开启，可在「设置 → 关于」里关闭：每天一条活跃记录、每次正常退出一条会话记录，崩溃后下次启动补发一条含异常摘要和调用栈（只有模块文件名和偏移）的崩溃记录；只带随机事件 id、本机随机生成的安装 id、平台名和版本号，不含输入内容、账号或设备信息。' + #13#10#13#10 +
+    'Koyun 输入法不注册账号，不收集使用统计，也不发送崩溃记录。' + #13#10#13#10 +
     '安装后随时可以在「设置 → 输入」里改变云候选的选择。',
     False,
     False
@@ -835,7 +835,7 @@ begin
     ErrorCode
   ) and (ErrorCode = 0);
   if not Result then
-    Log('无法恢复当前用户的水杉输入法键盘列表，安装本体仍已完成。');
+    Log('无法恢复当前用户的Koyun 输入法键盘列表，安装本体仍已完成。');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -1589,7 +1589,7 @@ begin
       '是否同时删除词库、学习记录和设置？' + #13#10#13#10 +
       ReinstallHint + #13#10 +
       '   ' + DataDir + #13#10#13#10 +
-      '选择「是」将永久删除其中自己加的词、学习记录、设置、皮肤、剪贴板历史，以及语音、翻译和 AI 服务的密钥，并退出本机登录的水杉账号。',
+      '选择「是」将永久删除其中自己加的词、学习记录、设置、皮肤、剪贴板历史，以及语音、翻译和 AI 服务的密钥，并退出本机登录的账号。',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
   if RemoveUserDataOnUninstall then
     Log('Removing the data directory ' + DataDir + ' on uninstall.')

@@ -16,7 +16,7 @@ inline constexpr std::array<std::wstring_view, 4> feedback_kinds{
 inline constexpr std::size_t feedback_text_limit = 4000;
 
 // 共享页的 issue 地址（`platform-resource-urls.ts` 的 `issuesUrl`，各平台都是 `linuxIssuesUrl`）、QQ 群号和 Telegram 群组。
-inline constexpr std::wstring_view feedback_issues_url = L"https://github.com/metasequoiaime/msime/issues";
+inline constexpr std::wstring_view feedback_issues_url = L"https://github.com/xiaofujie369/koyun-ai-keyboard/issues";
 inline constexpr std::wstring_view feedback_qq_group = L"829919142";
 inline constexpr std::wstring_view feedback_telegram_url = L"https://t.me/msimegroup";
 
@@ -48,7 +48,7 @@ inline std::wstring_view feedback_scheme_title(std::wstring_view scheme) {
 // 附在报告里的诊断信息（`supportDiagnostics`），宿主为 windows：「水杉 IME <版本>」；知道系统版本时是「Windows <版本>」，否则「平台：windows」；有输入方案时「输入方案：<名称>」。本窗口没有浏览器的 User-Agent，那一行不出现。空行去掉，以换行连接。
 inline std::wstring feedback_diagnostics(std::wstring_view version, std::wstring_view os_version,
                                          std::wstring_view scheme_title) {
-  std::wstring text = L"水杉 IME ";
+  std::wstring text = L"Koyun IME ";
   text.append(version);
   text.append(L"\n");
   if (!os_version.empty()) {

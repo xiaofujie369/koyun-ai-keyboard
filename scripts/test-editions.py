@@ -489,6 +489,8 @@ def windows_guids(section: dict) -> list[tuple[str, str]]:
 
 def installer_base_name(edition_id: str) -> str:
     """版本（包括 full）的安装包名前缀，与 `update_check.rs` 的 `edition_installer_prefix` 和 `update-manifest.ts` 的 `editionInstallerPrefix` 相同。"""
+    if edition_id == "koyun":
+        return "KoyunKeyboard_Setup"
     return f"MetasequoiaIME-{edition_id[:1].upper()}{edition_id[1:]}_Setup"
 
 

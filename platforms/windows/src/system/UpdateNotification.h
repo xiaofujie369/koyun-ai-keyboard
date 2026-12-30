@@ -138,7 +138,7 @@ inline std::optional<UpdateNotice> parse_update_notice(const nlohmann::json &not
   notice.channel = detail::widen_ascii(channel);
   if (const auto run = notify.find("build_run"); run != notify.end() && run->is_number_unsigned())
     notice.build_run = run->get<std::uint64_t>();
-  constexpr std::string_view releases = "https://github.com/metasequoiaime/msime/releases/tag/";
+  constexpr std::string_view releases = "https://github.com/xiaofujie369/koyun-ai-keyboard/releases/tag/";
   if (const auto url = notify.find("release_url"); url != notify.end() && url->is_string()) {
     const auto &text = url->get_ref<const std::string &>();
     if (text.size() > releases.size() && text.compare(0, releases.size(), releases) == 0 &&

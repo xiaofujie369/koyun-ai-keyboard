@@ -137,7 +137,7 @@ mod tests {
             "directory": directory,
             "update": {
                 "version": {"display": "9.9.9", "parts": [9, 9, 9]},
-                "release_url": "https://github.com/metasequoiaime/msime/releases/tag/windows-v9.9.9",
+                "release_url": "https://github.com/xiaofujie369/koyun-ai-keyboard/releases/tag/windows-v9.9.9",
                 "installer_name": "MetasequoiaIME-Full_Setup_v9.9.9.exe",
                 "installer_sha256": "a".repeat(64),
                 "installer_size": 1024,

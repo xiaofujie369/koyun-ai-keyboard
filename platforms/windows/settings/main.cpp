@@ -234,7 +234,7 @@ std::optional<AccountNamePresentation> account_name_presentation(std::wstring co
 std::wstring preferred_account_name(std::wstring const &name, std::wstring const &id) {
   if (const auto presentation = account_name_presentation(name, id))
     return presentation->preferred;
-  return name.empty() ? L"水杉账号" : name;
+  return name.empty() ? L"上游账号" : name;
 }
 
 // An environment variable, empty when it is unset. GetEnvironmentVariableW rather than the CRT's _wgetenv, which MSVC deprecates (C4996) and /WX would turn into an error.
@@ -776,7 +776,7 @@ public:
   bool Load(std::wstring &error) {
     const auto directory = state_directory();
     if (directory.empty()) {
-      error = L"找不到水杉输入法的数据目录。请先完成输入法安装。";
+      error = L"找不到Koyun 输入法的数据目录。请先完成输入法安装。";
       return false;
     }
     const auto path = path_utf8(directory);
@@ -1086,7 +1086,7 @@ struct PageLabel {
 };
 
 // 「手写输入」并进了「屏幕键盘」页（见 `SettingsNavigation.h`），提供手写的版本里那一页叫「键盘与手写」，与共享设置 UI 的 `screenKeyboardAndHandwritingTitle` 相同。
-constexpr std::array<PageLabel, 16> page_labels{{
+constexpr std::array<PageLabel, 15> page_labels{{
     {"typing", L"输入", 0xE765},
     {"expression", L"标点与翻译", 0xE8C1},
     {"shortcuts", L"快捷键", 0xEDA7},
@@ -1100,7 +1100,6 @@ constexpr std::array<PageLabel, 16> page_labels{{
     {"stats", L"打字统计", 0xE9D2},
     {"plugins", L"插件", 0xEA86},
     {"ai", L"AI", 0xE99A},
-    {"account", L"账号与同步", 0xE77B},
     {"dev", L"维护与诊断", 0xE90F},
     {"about", L"关于", 0xE946},
 }};
@@ -1130,14 +1129,14 @@ std::vector<std::wstring_view> page_search_names(std::string_view id) {
 // 侧栏搜索没有结果时结果列表里的那句话，与 macOS 相同。
 constexpr std::wstring_view no_search_results = L"没有匹配的设置";
 
-constexpr const wchar_t *download_url = L"https://msime.app/download/";
-constexpr const wchar_t *privacy_url = L"https://msime.app/privacy/";
+constexpr const wchar_t *download_url = L"https://github.com/xiaofujie369/koyun-ai-keyboard/releases";
+constexpr const wchar_t *privacy_url = L"https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/PRIVACY.md";
 // 共享设置「帮助」页「完整文档」打开的地址（`packages/ui/src/settings/app-resources.ts` 的 `documentationUrl`）。
-constexpr const wchar_t *documentation_url = L"https://msime.app/docs/";
+constexpr const wchar_t *documentation_url = L"https://github.com/xiaofujie369/koyun-ai-keyboard#readme";
 constexpr const wchar_t *license_url =
-    L"https://github.com/metasequoiaime/msime/blob/main/LICENSE";
+    L"https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/LICENSE";
 constexpr const wchar_t *releases_url =
-    L"https://github.com/metasequoiaime/msime/releases";
+    L"https://github.com/xiaofujie369/koyun-ai-keyboard/releases";
 
 // 本次构建运行时的版本号：发布构建取 `Build-Client.ps1` 打上的值（`TargetVersion`），开发构建取 `platforms/windows/version.txt`，与 Server 报告的值相同。
 constexpr std::wstring_view app_version = L"" MSIME_WINDOWS_VERSION;
@@ -1204,6 +1203,8 @@ std::wstring installer_placeholder() {
   std::wstring id(text(MSIME_EDITION_ID).c_str());
   if (!id.empty())
     id[0] = static_cast<wchar_t>(std::towupper(id[0]));
+  if (id == L"Koyun")
+    return L"KoyunKeyboard_Setup_v<版本>.exe";
   return L"MetasequoiaIME-" + id + L"_Setup_v<版本>.exe";
 }
 
@@ -4968,8 +4969,8 @@ private:
   // The design's deskStrip: an orange notice above the page title while the input method is not in the keyboard list, or is not the default one, with the button that fixes it.
   FrameworkElement make_input_method_banner() {
     const bool missing = input_method_ == InputMethodState::missing;
-    const std::wstring message = missing ? L"水杉输入法尚未在「语言和区域」中添加"
-                                         : L"水杉输入法还不是默认输入法";
+    const std::wstring message = missing ? L"Koyun 输入法尚未在「语言和区域」中添加"
+                                         : L"Koyun 输入法还不是默认输入法";
     const std::wstring action_label = missing ? L"去添加" : L"设为默认";
 
     Border strip;
@@ -5048,10 +5049,10 @@ private:
               ShellExecuteW(nullptr, L"open", L"ms-settings:regionlanguage",
                             nullptr, nullptr, SW_SHOWNORMAL));
           if (result <= 32)
-            show_notice(L"无法添加水杉输入法。请在「设置 → 时间和语言 → 语言和区域」中为中文添加水杉输入法。");
+            show_notice(L"无法添加Koyun 输入法。请在「设置 → 时间和语言 → 语言和区域」中为中文添加Koyun 输入法。");
         }
       } else if (!make_input_method_default()) {
-        show_notice(L"无法设为默认输入法。请在「设置 → 时间和语言 → 输入 → 高级键盘设置」中选择水杉输入法。");
+        show_notice(L"无法设为默认输入法。请在「设置 → 时间和语言 → 输入 → 高级键盘设置」中选择Koyun 输入法。");
       }
       input_method_ = input_method_state();
       queue_refresh();
@@ -6364,7 +6365,7 @@ private:
     queue.TryEnqueue([weak, file] {
       if (auto self = weak.get())
         self->show_notice(
-            L"无法打开水杉输入法应用（" + file + L"）。请重新安装输入法后再试。");
+            L"无法打开Koyun 输入法应用（" + file + L"）。请重新安装输入法后再试。");
     });
   }
 
@@ -6474,7 +6475,7 @@ private:
     flush_pending();
     const auto directory = state_directory();
     if (directory.empty()) {
-      show_notice(L"找不到水杉输入法的数据目录。请先完成输入法安装。");
+      show_notice(L"找不到Koyun 输入法的数据目录。请先完成输入法安装。");
       return;
     }
     const auto target = pick_settings_file(true);
@@ -6508,7 +6509,7 @@ private:
     flush_pending();
     const auto directory = state_directory();
     if (directory.empty()) {
-      show_notice(L"找不到水杉输入法的数据目录。请先完成输入法安装。");
+      show_notice(L"找不到Koyun 输入法的数据目录。请先完成输入法安装。");
       return;
     }
     const auto source = pick_settings_file(false);
@@ -6516,7 +6517,7 @@ private:
       return;
     const auto contents = msime::settings::read_settings_document(*source);
     if (!contents) {
-      show_notice(L"无法导入这个文件：读取失败，或者文件太大，不是水杉输入法导出的设置文件。");
+      show_notice(L"无法导入这个文件：读取失败，或者文件太大，不是Koyun 输入法导出的设置文件。");
       return;
     }
     const auto path = path_utf8(directory);
@@ -6609,7 +6610,7 @@ private:
             button_control(L"打开", [this, target = model.shell] {
               open_shell(target);
             }));
-    auto note = make_text(L"这一页由水杉输入法应用提供，点击「打开」后在应用中显示。",
+    auto note = make_text(L"这一页由Koyun 输入法应用提供，点击「打开」后在应用中显示。",
                           12, palette_.faint);
     note.Margin(Thickness{4, 8, 4, 0});
     page.Children().Append(note);
@@ -7789,7 +7790,7 @@ private:
     dialog.RequestedTheme(palette_.dark ? ElementTheme::Dark : ElementTheme::Light);
     auto directory = path_utf8(state_directory());
     if (directory.empty()) {
-      show_notice(L"找不到水杉输入法的数据目录。请先完成输入法安装。");
+      show_notice(L"找不到Koyun 输入法的数据目录。请先完成输入法安装。");
       co_return;
     }
     msime::settings::populate_settings_webdav_dialog(
@@ -8085,7 +8086,7 @@ private:
     heading.FontWeight(Windows::UI::Text::FontWeight{600});
     texts.Children().Append(heading);
     texts.Children().Append(
-        make_text(user.email.empty() ? L"水杉账号已登录" : user.email, 12, palette_.sub));
+        make_text(user.email.empty() ? L"上游账号已登录" : user.email, 12, palette_.sub));
     Grid::SetColumn(texts, 1);
     content.Children().Append(texts);
     auto chevron = make_text(L"\u203A", 24, palette_.sub);
@@ -8204,7 +8205,7 @@ private:
     auto providers = make_text(L"", 13, palette_.text);
     auto providers_cell = add_detail(L"登录方式", providers, 2);
     auto joined = make_text(L"", 13, palette_.text);
-    auto joined_cell = add_detail(L"加入水杉", joined, 3);
+    auto joined_cell = add_detail(L"加入Koyun", joined, 3);
     form.Children().Append(details);
 
     ContentDialog dialog;
@@ -13537,8 +13538,8 @@ private:
                L"关闭后候选窗不再显示「1 / 3」和 ‹ ›，仍可用键盘翻页；鼠标滚轮翻页默认关闭，需要时在「输入 › 选词与翻页」里打开。",
                L"show_candidate_page_number", true);
       // 与共享设置「候选窗口」页的同名开关相同（`HostCapabilities::app_logo`）：新装默认关，缺值读成关。
-      bool_row(layout, 0xE790, L"显示水杉 logo",
-               L"在候选窗和悬浮工具栏左端显示水杉图标。", L"show_app_logo",
+      bool_row(layout, 0xE790, L"显示Koyun logo",
+               L"在候选窗和悬浮工具栏左端显示Koyun图标。", L"show_app_logo",
                false);
       bool_row(layout, 0xE718, L"跟随光标",
                L"关闭后保持首次出现的位置，直到候选窗口消失。",
@@ -13593,7 +13594,7 @@ private:
     auto games = add_group(page, L"游戏");
     bool_row(
         games, 0xE7FC, L"在游戏中显示候选窗口",
-        L"游戏声明自己画候选却不画时，由水杉显示候选窗口。CS2、Dota 2 和使用 "
+        L"游戏声明自己画候选却不画时，由Koyun显示候选窗口。CS2、Dota 2 和使用 "
         L"SDL2 "
         L"的游戏会自动识别。候选窗口不出现或跑到左上角的游戏，可以加进「总是"
         L"显示」；游戏自带的候选被替换时，加进「从不显示」。对已打开的游戏，"
@@ -13616,7 +13617,7 @@ private:
         L"game_compatibility.overlay_processes");
     game_process_row(
         games, 0xED1A, L"从不显示候选窗口的程序",
-        L"自带候选被水杉的候选窗口替换的游戏。填程序文件名，例如 game.exe。",
+        L"自带候选被Koyun的候选窗口替换的游戏。填程序文件名，例如 game.exe。",
         L"game_compatibility.excluded_processes");
   }
 
@@ -13986,7 +13987,7 @@ private:
     }
     below.Children().Append(problem);
     add_row(group, 0xE765, L"Vim 模式",
-            L"在这些程序里，不带修饰键的 Esc 在交给程序的同时把水杉切到英文；组字或候选开着时 Esc 仍只取消组字，再按一次才切。终端里的 Vim 要填终端程序。",
+            L"在这些程序里，不带修饰键的 Esc 在交给程序的同时把Koyun切到英文；组字或候选开着时 Esc 仍只取消组字，再按一次才切。终端里的 Vim 要填终端程序。",
             box, below);
   }
 
@@ -14413,7 +14414,7 @@ private:
     input.MinHeight(64);
     // The host refuses text over 4096 bytes; a thousand characters, even four-byte extension ones, stay inside it.
     input.MaxLength(1000);
-    input.PlaceholderText(L"例如：水杉输入法");
+    input.PlaceholderText(L"例如：Koyun 输入法");
     input.Text(hstring(wubi_lookup_text_));
     A11y::SetName(input, L"要查五笔编码的文字");
     Button search;
@@ -16197,8 +16198,7 @@ private:
                            {{L"none", L"不使用在线服务"},
                             {L"tencent", L"腾讯云机器翻译"},
                             {L"niutrans", L"小牛翻译（NiuTrans）"},
-                            {L"custom", L"自定义 DeepLX 兼容服务"},
-                            {L"account", L"水杉账号（候选词发送到 api.msime.app）"}},
+                            {L"custom", L"自定义 DeepLX 兼容服务"}},
                            provider,
                            [this](std::wstring const &value) { select_translation_provider(value); },
                            translations));
@@ -18032,10 +18032,6 @@ private:
         page.Children().Append(lexicon_feedback_bar_);
       }
     }
-    auto contribution = add_group(page, L"完善公共词库");
-    add_row(contribution, 0xE8F2, L"提交缺失词条",
-            L"前往官网填写词语和读音，审核通过后随词库更新提供给所有人。个人学习的词不会自动公开。",
-            button_control(L"前往投稿", [this] { open_url(L"https://msime.app/words/"); }));
     if (in_tab(tab, L"lookup"))
       build_lexicon_lookup(page);
     if (in_tab(tab, L"manage"))
@@ -19793,7 +19789,7 @@ private:
       return cloud_notice_;
     switch (cloud_state_) {
     case CloudClipboardState::signed_out:
-      return L"登录水杉账号后可在设备间同步剪贴板";
+      return L"登录上游账号后可在设备间同步剪贴板";
     case CloudClipboardState::relay_unauthorized:
       return cloud_clipboard_webdav_saved() ? std::wstring(nav::webdav_error_message(L"relay_unauthorized"))
                                             : L"中继拒绝了令牌，请检查中继地址和令牌";
@@ -19862,7 +19858,7 @@ private:
       shell_row(cloud, 0xE753, L"云剪贴板", L"", L"打开云剪贴板", nav::shell_links::cloud_clipboard);
       // 打开云剪贴板面板的快捷键（#11677）：缺省不绑定，只在水杉是当前输入法时生效。
       add_row(cloud, 0xE765, L"打开云剪贴板快捷键",
-              L"水杉是当前输入法时，按这个组合键打开云剪贴板面板，切到别的输入法后不起作用。点击后按组合键，须带 Ctrl、Alt 或 Win；Esc 取消，Backspace / Delete 解绑。被系统、其他程序或水杉其他快捷键占用的组合键不能保存。",
+              L"Koyun是当前输入法时，按这个组合键打开云剪贴板面板，切到别的输入法后不起作用。点击后按组合键，须带 Ctrl、Alt 或 Win；Esc 取消，Backspace / Delete 解绑。被系统、其他程序或Koyun其他快捷键占用的组合键不能保存。",
               toggle_hotkey_recorder({L"open_cloud_clipboard", L"打开云剪贴板快捷键",
                                       L"cloud-clipboard-hotkey-recorder", true}));
     }
@@ -20200,7 +20196,7 @@ private:
     const bool busy = cloud_probe_busy_;
     auto source = select_control(
         L"云剪贴板同步方式",
-        {{L"account", L"水杉账号"}, {L"relay", L"自建中继"}, {L"webdav", L"WebDAV"}},
+        {{L"account", L"不同步"}, {L"relay", L"自建中继"}, {L"webdav", L"WebDAV"}},
         cloud_relay_draft_->source,
         [this](std::wstring const &value) {
           if (!cloud_relay_draft_ || cloud_probe_busy_)
@@ -20212,7 +20208,7 @@ private:
         !busy);
     A11y::SetAutomationId(source, L"cloud-clipboard-source");
     add_row(group, 0xE753, L"云剪贴板同步方式",
-            L"选择自建中继或 WebDAV 后只连接它，不会在失败时切回水杉账号。", source);
+            L"选择自建中继或 WebDAV 后只连接它，不会在失败时切回上游账号。", source);
 
     Button save;
     save.Content(box_value(L"保存同步方式"));
@@ -20331,7 +20327,7 @@ private:
       edited();
     });
     add_row(group, 0xE774, L"服务器地址",
-            L"坚果云填 https://dav.jianguoyun.com/dav/ 即可，水杉会在里面自动建 msime-clipboard 文件夹，不用自己先建；其他网盘填它给的 WebDAV 地址。使用 HTTPS 地址，证书要由公网信任的机构签发；仅本机回环地址允许 HTTP。", url);
+            L"坚果云填 https://dav.jianguoyun.com/dav/ 即可，Koyun会在里面自动建 msime-clipboard 文件夹，不用自己先建；其他网盘填它给的 WebDAV 地址。使用 HTTPS 地址，证书要由公网信任的机构签发；仅本机回环地址允许 HTTP。", url);
 
     TextBox username;
     username.Width(240);
@@ -21613,7 +21609,7 @@ private:
     head.Children().Append(summary);
     body.Children().Append(head);
     if (ranks.total == 0) {
-      body.Children().Append(stats_empty(L"暂无候选记录。用水杉键盘上屏几次后再回来查看。"));
+      body.Children().Append(stats_empty(L"暂无候选记录。用Koyun键盘上屏几次后再回来查看。"));
     } else {
       StackPanel chart;
       chart.Spacing(11);
@@ -21845,9 +21841,9 @@ private:
     buttons.Children().Append(clear);
     actions.Children().Append(buttons);
     auto privacy = make_text(
-        L"字数统计水杉键盘提交的字符，以及英文模式和放行给应用的字母、数字与符号（按按键时估计），含标点及表情，不含空格和换行。组合表情计为一个字符，删除文字不扣减。按键热力图只保存每个键每天被按下的次数，不保存按键顺序和输入内容。" +
+        L"字数统计Koyun键盘提交的字符，以及英文模式和放行给应用的字母、数字与符号（按按键时估计），含标点及表情，不含空格和换行。组合表情计为一个字符，删除文字不扣减。按键热力图只保存每个键每天被按下的次数，不保存按键顺序和输入内容。" +
             std::wstring(stats_upload_ && stats_upload_->enabled
-                             ? L"日期、分类和数量保存在本机，不保存输入内容；已打开「上传到云端」，最近 7 天的每日计数和候选位次会上传到你的水杉账号，按键热力图不上传。"
+                             ? L"日期、分类和数量保存在本机，不保存输入内容；已打开「上传到云端」，最近 7 天的每日计数和候选位次会上传到你的上游账号，按键热力图不上传。"
                              : L"仅在本机保存日期、分类和数量，不保存输入内容。") +
             L"每日明细默认永久保留，可在「自动清理」中改为只保留最近一段时间；清理删除的日期同时从累计总数与分类中扣除。",
         12, palette_.sub);
@@ -28038,7 +28034,7 @@ private:
   static std::vector<HelpCard> const &help_cards() {
     static const std::vector<HelpCard> cards{
         {L"开始输入",
-         {{L"Win+Space", L"在已添加的输入法之间切换，切到水杉输入法就可以打字。默认是" +
+         {{L"Win+Space", L"在已添加的输入法之间切换，切到Koyun 输入法就可以打字。默认是" +
                              std::wstring(msime::settings::feedback_scheme_title(
                                  MSIME_EDITION_DEFAULT_SCHEME_W)) +
                              L"输入法。"},
@@ -28048,12 +28044,12 @@ private:
           {L"Ctrl+Shift+Space", L"切换全角与半角。中文模式下也可以按 Alt+Shift+H，在「快捷键」页可以关掉它。"}}},
         {L"候选词释义",
          {{L"离线优先", L"常见词直接用本机的离线词库，不联网、没有延迟。选了在线服务后，生僻字和多字词的释义可能要等半秒左右才出现。"},
-          {L"在线释义", L"默认不联网。只有在「标点与翻译」页的「翻译服务」标签里选了腾讯云、小牛翻译、自定义服务或「水杉账号」后，才会把当前页的中文候选词发给所选服务；选「水杉账号」会发到 api.msime.app，没有登录时用本机的匿名账号。"},
+          {L"在线释义", L"默认不联网。只有在「标点与翻译」页的「翻译服务」标签里选了腾讯云、小牛翻译、自定义服务或「上游账号」后，才会把当前页的中文候选词发给所选服务；选「上游账号」会发到 api.msime.app，没有登录时用本机的匿名账号。"},
           {L"两种语言", L"可以同时显示两种语言的释义，在标点与翻译页「候选词翻译」的「更多选项」里选第二种语言。"},
           {L"Tab", L"在候选词和它的释义之间切换要上屏的那一列，Shift+Tab 反向。切到哪一列，那一列就会加下划线，数字键和空格上屏的都是它。开启「Tab 移动候选」后，Tab 和 Shift+Tab 移动候选高亮。"},
           {L"Alt / Ctrl + 数字", L"不切换，直接上屏那一格的释义：Alt 是目标语言，Ctrl 是第二种语言。"}}},
         {L"遇到问题",
-         {{L"输入法列表里没有", L"到 Windows「设置 › 时间和语言 › 语言和区域」，在这门语言的「语言选项」里添加水杉输入法；没添加时本窗口顶上也会提示「去添加」。刚安装或刚更新过时，可能需要切到别的输入法再切回来。"},
+         {{L"输入法列表里没有", L"到 Windows「设置 › 时间和语言 › 语言和区域」，在这门语言的「语言选项」里添加Koyun 输入法；没添加时本窗口顶上也会提示「去添加」。刚安装或刚更新过时，可能需要切到别的输入法再切回来。"},
           {L"候选旁没有释义", L"先确认标点与翻译页的「显示英文释义」或「候选词翻译」是开着的。离线词库没收录的词要联网查询，断网时只会显示词库里有的那些。"},
           {L"词库没有更新", L"词库更新随版本发布。在「关于」页检查更新。"}}},
     };
@@ -28210,12 +28206,12 @@ private:
       logo.HorizontalAlignment(HorizontalAlignment::Center);
       logo.VerticalAlignment(VerticalAlignment::Center);
       show_logo(logo, 128);
-      A11y::SetName(logo, L"水杉 IME");
+      A11y::SetName(logo, L"Koyun IME");
       mark.Child(logo);
       hero.Children().Append(mark);
       StackPanel names;
       names.VerticalAlignment(VerticalAlignment::Center);
-      auto eyebrow = make_text(L"Metasequoia IME", 12, palette_.sub);
+      auto eyebrow = make_text(L"Koyun AI Keyboard", 12, palette_.sub);
       eyebrow.CharacterSpacing(40);
       names.Children().Append(eyebrow);
       auto product = make_text(MSIME_EDITION_DISPLAY_NAME, 22, palette_.text);
@@ -28306,7 +28302,7 @@ private:
       if (!update_checking_ && !update_outcome_)
         load_pending_update();
     }
-    url_row(updates, L"其他平台下载", L"在水杉输入法官网的下载页获取其他平台的版本。",
+    url_row(updates, L"其他平台下载", L"在Koyun 输入法官网的下载页获取其他平台的版本。",
             download_url);
     url_row(updates, L"历史版本", L"各版本的更新说明与安装包。", releases_url);
   }
@@ -28352,47 +28348,16 @@ private:
   void build_about_privacy(StackPanel const &page) {
     auto privacy = add_group(page, L"许可与隐私");
     url_row(privacy, L"开源许可协议", L"", license_url);
-    auto copyright = make_text(L"© 2026 Metasequoia IME", 12, palette_.sub);
+    auto copyright = make_text(L"© 2026 Koyun · Metasequoia IME 贡献者", 12, palette_.sub);
     A11y::SetName(copyright, L"版权");
     add_row(privacy, 0xE8A5, L"许可与版权",
-            L"水杉 IME 以 GPL-3.0 发布；第三方组件许可随应用资源提供。", copyright);
+            L"Koyun 输入法基于水杉输入法修改，以 GPL-3.0 发布；第三方组件许可随应用资源提供。", copyright);
     link_row(privacy, L"第三方组件许可", L"", true, [this] { open_third_party_notices(); });
     link_row(privacy, std::wstring(msime::settings::cantonese_shuangpin_credit_title), L"", false,
              [this] { show_cantonese_shuangpin_credit(); },
              std::wstring(msime::settings::cantonese_shuangpin_credit_designer));
     url_row(privacy, L"隐私政策", L"", privacy_url);
-    bool_row(privacy, 0xE9D2, L"匿名使用统计", L"不含输入内容、候选和剪贴板；关闭后不再发送。",
-             L"usage_reporting", true);
-    record(L"发送哪些内容", L"");
-    auto details = add_fold(privacy, L"发送哪些内容",
-                            usage_details_open_ || focus_row_ == L"发送哪些内容" ||
-                                fold_holds_focus(L"usage-reporting-details"),
-                            [this](bool expanded) { usage_details_open_ = expanded; },
-                            L"usage-reporting-details");
-    mark_search_target(L"发送哪些内容", details);
-    fold_index_ = L"usage-reporting-details";
-    const std::vector<std::pair<std::wstring_view, std::vector<std::pair<std::wstring_view, std::wstring_view>>>>
-        sections{
-            {L"发送什么",
-             {{L"每天最多一条活跃记录", L""},
-              {L"输入法进程结束或崩溃后一条会话记录", L""},
-              {L"崩溃时另带错误摘要和调用栈", L"模块路径只保留文件名"}}},
-            {L"每条包含", {{L"随机事件 id、类型、平台和版本号", L""}, {L"本机随机生成的安装 id", L""}}},
-            {L"不包含", {{L"输入内容、候选和剪贴板", L""}, {L"账号、设备硬件和用户目录信息", L""}}},
-            {L"其他",
-             {{L"默认开启", L"可随时在「关于」里关闭"},
-              {L"发送失败时", L"在本机最多保留 64 条，稍后重试"},
-              {L"关闭后", L"不再发送，并清空尚未发送的记录"},
-              {L"发送地址", L"https://api.msime.app/v1/telemetry/events"}}},
-        };
-    for (auto const &[heading, rows] : sections) {
-      auto title = make_text(heading, 12, palette_.sub);
-      title.FontWeight(Windows::UI::Text::FontWeight{600});
-      title.Margin(Thickness{0, 12, 0, 4});
-      details.Children().Append(title);
-      for (auto const &[label, note] : rows)
-        add_row(details, 0xE946, std::wstring(label), std::wstring(note), nullptr);
-    }
+    add_row(privacy, 0xE9D2, L"使用统计", L"Koyun 输入法不收集使用统计、崩溃记录或账号信息，也不连接上游服务器。", nullptr);
     fold_index_.clear();
   }
 
@@ -28422,7 +28387,7 @@ private:
   void append_mcp_section(StackPanel const &panel) {
     if (!indexing_)
       mcp_copy_buttons_.clear();
-    append_text(panel, L"MCP（Model Context Protocol）让 AI 助手通过本机服务调用水杉输入法的功能，除了把皮肤发布到社区之外不联网。连接后，助手可以管理快捷短语和设置、制作、切换和删除候选窗口皮肤、读取打字统计和已安装皮肤，并用你在设置里登录的账号把皮肤发布到社区（助手自己不登录）；遇到卡顿或候选窗口问题时，也能读取诊断日志帮助排查。助手能否修改内容由下面两个开关决定，默认都开；复制的命令、配置和一键写入都带上开着的权限。两个都关时只读，除了开关诊断日志不改动任何设置。");
+    append_text(panel, L"MCP（Model Context Protocol）让 AI 助手通过本机服务调用Koyun 输入法的功能，除了把皮肤发布到社区之外不联网。连接后，助手可以管理快捷短语和设置、制作、切换和删除候选窗口皮肤、读取打字统计和已安装皮肤，并用你在设置里登录的账号把皮肤发布到社区（助手自己不登录）；遇到卡顿或候选窗口问题时，也能读取诊断日志帮助排查。助手能否修改内容由下面两个开关决定，默认都开；复制的命令、配置和一键写入都带上开着的权限。两个都关时只读，除了开关诊断日志不改动任何设置。");
     const auto response =
         call_mcp(msime_client_mcp_status, mcp_request(runtime_options_path()));
     JsonObject status{nullptr};

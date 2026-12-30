@@ -633,7 +633,7 @@ inline std::wstring availability_notice(bool enabled, double total, bool never_w
   if (!enabled)
     return {};
   if (never_written)
-    return L"键盘从未写入过统计。请用水杉键盘成功输入几个字符，再返回此页刷新。";
+    return L"键盘从未写入过统计。请用Koyun键盘成功输入几个字符，再返回此页刷新。";
   if (total != 0)
     return {};
   if (!written.empty())
@@ -1365,13 +1365,13 @@ struct UploadStatus {
 // 「上传到云端」（`typing-statistics-upload.tsx`）：开关的说明随登录状态变；上传和删除失败时的说法（uploadErrorMessage）。Windows 经 msime_client_account 的 typing_upload_*，统计目录读写失败是 account_storage，和共享应用的 storage 同一句。
 inline std::wstring_view upload_description(bool signed_in, bool enabled) {
   return signed_in || enabled
-             ? L"把每天的字数、活跃时长、时段、输入方式和候选位次上传到你的水杉账号，供 QQ 群助手的 /stats 查看。只有计数，不含输入内容；关闭时删除云端的数据。"
-             : L"登录水杉账号后可以打开，供 QQ 群助手的 /stats 查看。只有计数，不含输入内容。";
+             ? L"把每天的字数、活跃时长、时段、输入方式和候选位次上传到你的上游账号，供 QQ 群助手的 /stats 查看。只有计数，不含输入内容；关闭时删除云端的数据。"
+             : L"登录上游账号后可以打开，供 QQ 群助手的 /stats 查看。只有计数，不含输入内容。";
 }
 
 inline std::wstring upload_error_message(std::wstring_view code, bool enabling) {
   if (code == L"account_unauthorized")
-    return L"先在「账号」页登录水杉账号，再打开上传。";
+    return L"先在「账号」页登录上游账号，再打开上传。";
   if (code == L"account_rate_limited")
     return L"上传过于频繁，过一会儿会自动再传。";
   if (code == L"storage" || code == L"account_storage")
@@ -1384,14 +1384,14 @@ inline std::wstring upload_error_message(std::wstring_view code, bool enabling) 
 inline std::wstring_view upload_done_message(bool enabled, UploadStatus const &status) {
   if (!enabled)
     return L"已关闭上传，云端的打字统计已删除。";
-  return status.last_upload_ms ? L"已打开上传，最近 7 天的每日计数已传到你的水杉账号。"
+  return status.last_upload_ms ? L"已打开上传，最近 7 天的每日计数已传到你的上游账号。"
                                : L"已打开上传。本机还没有可上传的打字计数，打字以后再打开这一页会自动上传。";
 }
 
 // 统计关着时的说明和页底的隐私说明：打开了上传时改写「只保存在本机」（typing-statistics.tsx 的 uploadEnabled 分支）。
 inline std::wstring_view disabled_notice(bool upload_enabled) {
   return upload_enabled
-             ? L"开启后这里会显示输入字数、速度、时段分布与按键热力图。统计不记录输入内容；已打开「上传到云端」，每日计数会上传到你的水杉账号。"
+             ? L"开启后这里会显示输入字数、速度、时段分布与按键热力图。统计不记录输入内容；已打开「上传到云端」，每日计数会上传到你的上游账号。"
              : L"开启后这里会显示输入字数、速度、时段分布与按键热力图。统计只保存在本机，不记录输入内容，也不联网。";
 }
 

@@ -3058,7 +3058,7 @@ fn client_agents_follow_the_shape_the_backend_parses() {
     ] {
         assert!(valid_client_agent(agent), "{agent}");
         assert!(
-            BackendAccountClient::with_user_agent(agent).is_ok(),
+            !matches!(BackendAccountClient::with_user_agent(agent), Err(AccountError::Invalid)),
             "{agent}"
         );
     }
