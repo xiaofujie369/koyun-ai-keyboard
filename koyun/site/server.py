@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""产品页、下载计数和问题反馈。只用标准库，放在 nginx 后面，只监听本机。
+"""产品页、下载计数和问题反馈。只用标准库，放在反向代理后面，只监听本机。
 
 不保存 IP：下载只按“日期 + 版本”累加，当日去重和限流用的 IP 摘要只在内存里，隔天作废。
 环境变量：KB_DATA 数据目录，KB_FILES 安装包目录，KB_ADMIN_PASSWORD 后台密码（至少 12 位），KB_PORT。
@@ -106,7 +106,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     who = (visitor(self.ip()), r[0]); fresh = who not in seen; seen.add(who)
                     db.execute("insert into downloads values(?,?,1,?) on conflict do update set total=total+1, uniq=uniq+excluded.uniq", (today, r[0], int(fresh))); db.commit()
             return self.send(302, "", Location=f"/files/{r[1].name}", Cache_Control="no-store")
-        # 线上由 nginx 直接发文件（支持断点续传），这里只在本地调试时用到。
+        # 线上由 Caddy 直接发文件（支持断点续传），这里只在本地调试时用到。
         if r and path in (f"/files/{r[1].name}", f"/files/{r[1].name}.sha256"):
             with open(FILES / path[7:], "rb") as f:
                 self.send_response(200); self.send_header("Content-Type", "application/octet-stream"); self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size)); self.end_headers()

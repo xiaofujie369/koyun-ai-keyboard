@@ -1,5 +1,7 @@
 # Koyun AI Keyboard
 
+产品页和反馈：https://ime.shy521.com
+
 用自己的语言打字或说话，AI 翻译后只把**译文**放进聊天框。Windows 10 / 11，GPL-3.0。
 
 一个安装包，两个部分：

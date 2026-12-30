@@ -1,0 +1,22 @@
+[Unit]
+Description=Koyun AI Keyboard product page
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=koyun-ime
+StateDirectoryMode=0700
+EnvironmentFile=/etc/koyun-ime.env
+Environment=KB_DATA=/var/lib/koyun-ime KB_FILES=/opt/koyun-ime/files KB_PORT=18995 TZ=Asia/Shanghai
+ExecStart=/usr/bin/python3 /opt/koyun-ime/server.py
+Restart=always
+MemoryMax=200M
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
