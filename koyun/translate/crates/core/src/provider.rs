@@ -27,7 +27,7 @@ pub enum Error {
     Timeout,
     #[error("API Key 无效或没有权限（{0}）")]
     Auth(u16),
-    #[error("找不到接口或模型（404）{0}")]
+    #[error("这个服务没有该模型或功能，请到设置里点开模型框重新选（404）{0}")]
     NotFound(String),
     #[error("请求太频繁或额度用完（429）{0}")]
     RateLimited(String),
