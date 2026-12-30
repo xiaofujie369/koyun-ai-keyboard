@@ -37,7 +37,7 @@ pub enum Error {
     Rejected(u16, String),
     #[error("服务要求跳转到别的地址，为保护 API Key 没有跟随，请直接填写最终地址")]
     Redirect,
-    #[error("服务返回的内容看不懂，可能不是 OpenAI 兼容接口")]
+    #[error("服务返回的内容看不懂。请检查地址，通常是 https://域名/v1，不是后台网页的地址")]
     BadResponse,
     #[error("模型没有返回内容")]
     Empty,
@@ -66,8 +66,13 @@ fn is_local(host: &Host<&str>) -> bool {
 
 /// 接受用户能粘贴出来的各种写法，统一成 `https://host/…/v1`。
 pub fn normalize_base_url(raw: &str) -> Result<String, Error> {
-    let raw = raw.trim();
+    let raw = raw.replace('：', ":").replace('／', "/");
+    let raw = raw.trim_matches(|c: char| c.is_whitespace() || "\"'“”‘’`<>，,。；;、".contains(c));
     let bad = |m: &str| Error::BadUrl(m.to_owned());
+    // 不拦的话会被当成域名去解析，等于把 Key 发到网上。
+    if raw.trim_start_matches("https://").to_ascii_lowercase().starts_with("sk-") {
+        return Err(bad("这看起来是 API Key，请填到下面的 API Key 里"));
+    }
     if raw.is_empty() {
         return Err(bad("不能为空"));
     }
@@ -346,6 +351,16 @@ impl Api {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clumsy_addresses() {
+        for a in ["\"https://a.com/v1\"", "https：//a.com/v1", "https://a.com/v1。", "a.com/v1，", "`a.com`", " https://a.com/v1/ \n"] {
+            assert_eq!(normalize_base_url(a).unwrap(), "https://a.com/v1", "{a}");
+        }
+        for a in ["sk-abcdef0123456789abcdef", "https://sk-abcdef0123456789abcdef", " \"SK-abcdef\" "] {
+            assert!(normalize_base_url(a).unwrap_err().to_string().contains("API Key"), "{a}");
+        }
+    }
 
     #[test]
     fn base_urls() {

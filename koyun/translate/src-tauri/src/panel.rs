@@ -81,9 +81,10 @@ pub fn open_input(app: &AppHandle, voice: bool) {
     }
     background(app, move |app| {
         let st = app.state::<App>();
-        // 前台是我们自己时沿用上一个目标。
-        if let Some(t) = os::capture() {
-            *st.target.lock().unwrap() = Some(t);
+        // 前台是我们自己时沿用上一个目标；在桌面或任务栏时清掉，免得填给上一个聊天对象。
+        let now = os::capture();
+        if now.is_some() || !os::foreground_is_ours() {
+            *st.target.lock().unwrap() = now;
         }
         let t = st.target.lock().unwrap().clone();
         let s = st.settings.lock().unwrap().clone();
@@ -130,6 +131,7 @@ pub fn open_settings(app: &AppHandle) {
         show(&w);
         return;
     }
+    crate::commands::CLOSING.store(false, std::sync::atomic::Ordering::Relaxed);
     // WebView2 不能在事件回调里同步建窗口，否则会死锁。
     background(app, |app| {
         let r = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html?view=settings".into())).title("Koyun 翻译 · 设置").inner_size(860.0, 640.0).min_inner_size(700.0, 480.0).center().build();
@@ -187,6 +189,9 @@ pub fn register_hotkeys(app: &AppHandle) {
         if r.is_err() {
             errors.push(format!("{name}：{combo} 已被其他程序占用，请换一组"));
         }
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(if errors.is_empty() { "Koyun 翻译" } else { "Koyun 翻译：有快捷键被占用，请到设置里更换" }));
     }
     *st.hotkey_errors.lock().unwrap() = errors;
 }

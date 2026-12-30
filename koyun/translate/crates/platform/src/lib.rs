@@ -15,7 +15,7 @@ mod uia;
 #[cfg(windows)]
 pub use input::{insert, read_selection};
 #[cfg(windows)]
-pub use target::{capture, caret_or_window_rect};
+pub use target::{capture, foreground_is_ours, caret_or_window_rect};
 
 /// 按下快捷键那一刻的目标。只记窗口和程序名，不记标题和内容。
 #[derive(Clone, Debug, Serialize)]

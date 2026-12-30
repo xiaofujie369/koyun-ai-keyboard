@@ -175,6 +175,24 @@ async function reopenModels() {
   const f = await open("settings", {}, { width: 860, height: 640 }); await f.page.evaluate(() => { window.fail.list_models = "这个服务不支持读取模型"; }); await f.page.getByRole("button", { name: "AI 服务" }).click();
   const b = f.page.getByRole("combobox", { name: "翻译模型", exact: true }); await b.click(); await f.page.getByText("可以直接手填模型名").waitFor(); await b.fill("custom"); check(await b.inputValue() === "custom", "读不到模型时说明原因并可手填"); await f.page.close();
 }
+async function clumsyUser() {
+  const paste = (box, text) => box.evaluate((el, text) => { const d = new DataTransfer(); d.setData("text", text); el.focus(); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, text);
+  const K = "sk-" + "a1b2".repeat(8), blank = { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } }, keys: [] };
+  const t = await open("settings", blank, { width: 860, height: 640 }); await t.page.getByRole("button", { name: "添加 Sub2API" }).click(); const url = t.page.getByLabel("服务地址"), key = t.page.getByLabel(/API Key/);
+  await paste(url, `model = "x"\n[model_providers.OpenAI]\nbase_url = "https://relay.example.com/v1"\nmodel_catalog_url = "https://relay.example.com/v1/models"\ntoken = "${K}"`);
+  check(await url.inputValue() === "https://relay.example.com/v1" && await key.inputValue() === K, "整段配置粘进地址框，认出地址和 Key", [await url.inputValue(), await key.inputValue()]);
+  await url.fill("https://keep.example.com"); await key.fill(""); await paste(url, K); check(await url.inputValue() === "https://keep.example.com" && await key.inputValue() === K, "Key 误贴进地址框，自动挪过去");
+  await key.fill(""); await paste(key, "https://b.example.com/v1"); check(await url.inputValue() === "https://b.example.com/v1" && await key.inputValue() === "", "网址误贴进 Key 框，自动挪过去"); await t.page.close();
+  const c = await open("settings", {}, { width: 860, height: 640 }); await c.page.getByLabel("默认译成").selectOption("ja"); await c.fire("closing"); await c.page.waitForFunction(() => window.calls.some((x) => x[0] === "close_settings"));
+  check((await c.calls("save_settings"))[0]?.settings.target_lang === "ja", "没点保存就关窗口，自动保存"); await c.page.close();
+  const e = await open("settings", {}, { width: 860, height: 640 }); await e.page.evaluate(() => { window.fail.save_settings = "服务地址无效"; }); await e.page.getByLabel("默认译成").selectOption("ja"); await e.fire("closing"); await e.page.getByText("还没保存").waitFor();
+  check((await e.calls("close_settings")).length === 0, "存不了时不关窗口，并说明原因"); await e.page.close();
+  const d = await open("input"); await d.fire("open", { ...target, app: "" }); await d.src.fill("你好"); await d.src.press("Control+Enter"); const cp = d.page.getByRole("button", { name: "复制", exact: true }); await cp.waitFor(); await d.shot("desktop");
+  await d.src.press("Control+Enter"); await d.page.getByText("译文已复制").waitFor(); check((await d.calls("insert")).length === 0, "在桌面按快捷键，不会填给上一个聊天窗口，改为复制"); await d.page.close();
+  const w = await open("input"); await w.fire("open", target); await w.src.fill("给客户的话"); await w.src.press("Control+Enter"); await w.page.getByRole("button", { name: "填入" }).waitFor(); await w.fire("open", { ...target, app: "Telegram.exe" }); await w.page.getByRole("button", { name: "翻译", exact: true }).waitFor();
+  await w.src.press("Enter"); check((await w.calls("insert")).length === 0, "换了软件，旧译文不能直接填"); await w.page.close();
+  const h = await open("input", { hotkey_errors: ["语音输入：Ctrl+Alt+Y 已被其他程序占用，请换一组"] }); await h.fire("open", target); check(await h.page.getByText("已被其他程序占用").isVisible(), "快捷键被占用时面板会说明"); await h.page.close();
+}
 async function settingsFlow() {
   const t = await open("settings", { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } }, keys: [] }, { width: 860, height: 640 });
   await t.page.getByRole("button", { name: "添加 Sub2API" }).click(); await t.page.getByLabel("服务地址").fill("https://sub.example.com"); await t.page.getByLabel(/API Key/).fill("k-secret");
@@ -190,5 +208,5 @@ async function settingsFlow() {
 }
 async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
 
-await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, reopenModels, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, reopenModels, clumsyUser, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
 await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

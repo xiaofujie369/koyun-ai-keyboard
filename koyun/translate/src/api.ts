@@ -38,6 +38,12 @@ export function translate(req: { kind: Kind; text: string; target_lang: string; 
 export const MAX_CHARS = 8000;
 export const chars = (t: string) => [...t.trim()].length;
 
+/** 用户常把整段配置或“地址 + Key”一起复制过来，从里面认出两样东西。 */
+export function readConfig(t: string) {
+  const url = (/base_?url["']?\s*[=:]\s*["']?(https?:\/\/[^\s"'，。；,;]+)/i.exec(t) ?? /(https?:\/\/[^\s"'，。；,;]+)/i.exec(t))?.[1] ?? "";
+  return { url: /^https?:\/\/sk-/i.test(url) ? "" : url, key: /\bsk-[A-Za-z0-9_-]{16,}/.exec(t)?.[0] ?? "" };
+}
+
 export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 /** 下载或从文件安装识别模型。返回 false 表示用户没有选文件。 */

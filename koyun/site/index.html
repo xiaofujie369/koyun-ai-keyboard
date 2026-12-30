@@ -65,6 +65,8 @@ const f=document.getElementById("f"),said=document.getElementById("said");
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");b.disabled=true;said.textContent="正在提交…";
  try{const r=await fetch("/feedback",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(f)))}),d=await r.json().catch(()=>({}));
   if(!r.ok)throw d.error||"提交失败，请稍后再试";f.elements.text.value="";said.textContent="收到了，谢谢。"}catch(x){said.textContent=typeof x==="string"?x:"网络不通，内容还在，请再试一次"}b.disabled=false};
+if(/Android|iPhone|iPad|HarmonyOS|Mobile/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)){const g=document.querySelector(".get"),n=document.createElement("p");n.textContent="这是 Windows 电脑软件，手机装不了。请在电脑上打开 ime.shy521.com。";n.id="phone";g.after(n);
+ g.textContent="复制网址，发到电脑上";g.href="#";g.onclick=async e=>{e.preventDefault();try{await navigator.clipboard.writeText("https://ime.shy521.com");g.textContent="已复制"}catch{g.textContent="ime.shy521.com"}}}
 const $=i=>document.getElementById(i),wait=n=>new Promise(r=>setTimeout(r,n)),talk=[["样品周四寄出，大概五天能到。","The samples ship on Thursday and should arrive in about five days.","Great, thank you! And the price for 200 units?"],["两百件的话，每件可以便宜一成。","For 200 units, we can take 10% off each piece.","Sounds good. Please send me the invoice."]];
 const type=async(el,t,n)=>{for(let i=1;i<=t.length;i++){el.textContent=t.slice(0,i);await wait(n)}};
 const say=(t,c)=>{const s=document.createElement("span");s.className=c;s.textContent=t;$("log").append(s)};

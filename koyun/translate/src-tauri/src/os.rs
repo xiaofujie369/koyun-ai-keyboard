@@ -4,7 +4,7 @@ use koyun_platform::{InsertError, Outcome, Target};
 #[cfg(windows)]
 mod imp {
     use super::*;
-    pub use koyun_platform::{capture, caret_or_window_rect as anchor, clipboard::{copy_text, read_text}, cred::{delete as key_delete, get as key_get, set as key_set}, insert, read_selection};
+    pub use koyun_platform::{capture, foreground_is_ours, caret_or_window_rect as anchor, clipboard::{copy_text, read_text}, cred::{delete as key_delete, get as key_get, set as key_set}, insert, read_selection};
     pub fn message(text: &str) {
         use windows::{core::{w, HSTRING}, Win32::UI::WindowsAndMessaging::*};
         unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Koyun 翻译"), MB_OK | MB_ICONINFORMATION) };
@@ -17,6 +17,7 @@ mod imp {
     use super::*;
     const NO: &str = "只支持 Windows";
     pub fn capture() -> Option<Target> { None }
+    pub fn foreground_is_ours() -> bool { false }
     pub fn anchor(_: &Target) -> Option<(i32, i32, i32, i32)> { None }
     pub fn copy_text(_: &str) -> Result<(), String> { Err(NO.into()) }
     pub fn read_text() -> Option<String> { None }

@@ -67,6 +67,8 @@ export function InputPanel({ boot }: { boot: Boot }) {
   const out = useRef<HTMLTextAreaElement>(null);
   const [settled, setSettled] = useState(0);
 
+  /** 填不进去，只能复制。 */
+  const stuck = !!target && (target.elevated || !target.app);
   const size = chars(source);
   const key = JSON.stringify([source.trim(), lang, tone]);
   const fresh = output !== "" && basis === key && !(busy === "translate" || busy === "polish");
@@ -103,7 +105,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
 
   /** original：这句不用翻译，直接填原文，不联网。 */
   const insert = async (original = false) => {
-    if (busy || recording || blocked || target?.elevated || (original ? !source.trim() : !fresh)) return;
+    if (busy || recording || blocked || stuck || (original ? !source.trim() : !fresh)) return;
     setBusy("insert"); setNotice(null);
     try {
       const r = await call<{ confirmed: boolean }>("insert", { source, text: original ? source : output, targetLang: lang, moved: moved.current, original });
@@ -150,8 +152,10 @@ export function InputPanel({ boot }: { boot: Boot }) {
   };
 
   useEvent<Open>("open", (o) => {
+    // 换了程序，上次留下的译文要重新翻译才能填，免得顺手填错地方。
+    if (target && target.app !== o.app) setBasis("");
     setTarget(o); setLang(o.target_lang); setTone(o.tone);
-    setNotice(o.elevated ? { text: "那个程序以管理员身份运行，译文只能复制，不能直接填入。", bad: true } : null);
+    setNotice(!o.app ? { text: "现在没有可填的窗口，译文可以复制。先点一下聊天输入框再按快捷键，就能直接填入。" } : boot.hotkey_errors.length ? { text: `${boot.hotkey_errors.join("；")}。可到“设置 → 快捷键”更换。`, bad: true } : o.elevated ? { text: "那个程序以管理员身份运行，译文只能复制，不能直接填入。", bad: true } : null);
     setTimeout(() => input.current?.focus());
     if (o.voice && !o.password && !o.disabled) { if (recording) void stopVoice(); else void startVoice(); }
   });
@@ -176,7 +180,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
       else if (busy) { stop(); setBusy(null); setOutput(""); } else close();
     } else if (e.key === "Enter" && e.ctrlKey && !e.repeat) {
       e.preventDefault();
-      if (e.shiftKey) void insert(true); else if (recording) void stopVoice(); else if (fresh) void insert(); else if (!busy) void run("translate");
+      if (e.shiftKey) void insert(true); else if (recording) void stopVoice(); else if (fresh) void (stuck ? copy() : insert()); else if (!busy) void run("translate");
     }
   };
 
@@ -188,7 +192,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
           <select aria-label="语气" value={tone} onChange={(e) => setTone(e.target.value)}>{boot.tones.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></>}>
         {!ready && <p className="notice">还没有配置 AI 服务。<button className="link" onClick={() => void call("open_settings")}>去设置</button></p>}
         {blocked && <p className="notice bad" role="alert">{blocked}</p>}
-        <textarea ref={input} className="source" aria-label="原文" rows={1} value={partial ? append(source, partial) : source} readOnly={recording || busy === "asr"} placeholder={recording ? "正在听…" : "用你的语言输入"}
+        <textarea ref={input} className="source" aria-label="原文" rows={1} value={partial ? append(source, partial) : source} readOnly={recording || busy === "asr"} placeholder={recording ? "正在听…" : "用你的语言输入，Ctrl+Enter 翻译"}
           onCompositionStart={() => { ime.current = true; }} onCompositionEnd={() => { ime.current = false; setSettled((n) => n + 1); }}
           onChange={(e) => { setSource(e.target.value); if (busy === "translate") { stop(); setBusy(null); setOutput(""); } }} />
         <Count n={size} />
@@ -202,13 +206,14 @@ export function InputPanel({ boot }: { boot: Boot }) {
         <footer>
           <button className={`mic ${recording ? "on" : ""}`} aria-pressed={recording} disabled={!!busy || !!blocked} onClick={() => void (recording ? stopVoice() : startVoice())}
             style={recording ? { boxShadow: `0 0 0 ${2 + level * 10}px var(--accent-soft)` } : undefined}>{recording ? "说完了" : "语音"}</button>
-          {source.trim() && !recording && <button className="plain" disabled={!!busy || !!blocked || target?.elevated} title="不翻译，直接填入原文（Ctrl+Shift+Enter）" onClick={() => void insert(true)}>填原文</button>}
+          {source.trim() && !recording && <button className="plain" disabled={!!busy || !!blocked || stuck} title="不翻译，直接填入原文（Ctrl+Shift+Enter）" onClick={() => void insert(true)}>填原文</button>}
           <span className="space" />
-          {fresh && <><button onClick={() => void copy()}>复制</button>
+          {fresh && <>{!stuck && <button onClick={() => void copy()}>复制</button>}
             <button disabled={!!busy} onClick={() => void run("polish")}>润色</button>
             {s.routes.premium.model && <button disabled={!!busy} onClick={() => void run("translate", true)}>高质量重译</button>}</>}
           {busy === "translate" || busy === "polish" ? <button onClick={() => { stop(); setBusy(null); setOutput(""); }}>停止</button>
-            : fresh ? <button className="primary" disabled={!!busy || !!blocked || target?.elevated} title="Ctrl+Enter" onClick={() => void insert()}>填入</button>
+            : fresh && stuck ? <button className="primary" title="Ctrl+Enter" onClick={() => void copy()}>复制</button>
+            : fresh ? <button className="primary" disabled={!!busy || !!blocked} title="Ctrl+Enter" onClick={() => void insert()}>填入</button>
               : <button className="primary" disabled={!source.trim() || size > MAX_CHARS || !!busy || !!blocked || !ready} title="Ctrl+Enter" onClick={() => void run("translate")}>翻译</button>}
         </footer>
       </Card>

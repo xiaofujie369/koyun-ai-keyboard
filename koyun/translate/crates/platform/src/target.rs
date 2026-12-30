@@ -66,6 +66,15 @@ pub fn password_focused(window: HWND, pid: u32) -> bool {
 }
 
 /// 当前前台窗口。前台是我们自己、桌面或任务栏时返回 None。
+/// 前台是不是我们自己的窗口。
+pub fn foreground_is_ours() -> bool {
+    let mut pid = 0;
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        pid == GetCurrentProcessId()
+    }
+}
+
 pub fn capture() -> Option<Target> {
     unsafe {
         let w = GetForegroundWindow();

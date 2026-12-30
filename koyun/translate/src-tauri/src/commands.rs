@@ -7,7 +7,7 @@ use koyun_core::{
 };
 use koyun_platform::Outcome;
 use serde::{Deserialize, Serialize};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{sync::atomic::{AtomicBool, Ordering}, time::{SystemTime, UNIX_EPOCH}};
 use tauri::{ipc::Channel, AppHandle, Emitter, LogicalSize, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tokio_util::sync::CancellationToken;
@@ -46,6 +46,15 @@ pub fn bootstrap(st: State<App>) -> Boot {
     }
 }
 
+/// 设置窗口正在等界面保存。第二次点关闭就不再等，直接关。
+pub static CLOSING: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command(async)]
+pub fn close_settings(w: WebviewWindow) -> Res<()> {
+    only_settings(&w)?;
+    w.destroy().map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 pub fn save_settings(app: AppHandle, w: WebviewWindow, st: State<App>, mut settings: Settings) -> Res<()> {
     only_settings(&w)?;
@@ -53,6 +62,7 @@ pub fn save_settings(app: AppHandle, w: WebviewWindow, st: State<App>, mut setti
     let old = st.settings.lock().unwrap().clone();
     settings.panel_position = old.panel_position.filter(|_| settings.panel_position.is_some());
     st.store.save_settings(&settings).map_err(|e| format!("保存失败：{e}"))?;
+    CLOSING.store(false, Ordering::Relaxed);
     let rebind = old.hotkeys != settings.hotkeys || old.paused != settings.paused;
     *st.settings.lock().unwrap() = settings.clone();
     for p in old.providers.iter().filter(|p| settings.provider(&p.id).is_none()) {
@@ -69,7 +79,11 @@ pub fn save_settings(app: AppHandle, w: WebviewWindow, st: State<App>, mut setti
 pub fn set_key(app: AppHandle, w: WebviewWindow, st: State<App>, provider: String, key: String) -> Res<()> {
     only_settings(&w)?;
     let base = st.settings.lock().unwrap().provider(&provider).ok_or("请先保存服务地址")?.base_url.clone();
-    let key = key.trim();
+    let key = key.trim_matches(|c: char| c.is_whitespace() || "\"'“”`，,;；".contains(c));
+    let key = key.strip_prefix("Bearer ").unwrap_or(key).trim();
+    if key.contains("://") {
+        return Err("这看起来是网址，请填到上面的服务地址里".into());
+    }
     if key.is_empty() || key.chars().any(|c| c.is_control() || c.is_whitespace() || !c.is_ascii()) {
         return Err("API Key 为空或含有空格、中文等无效字符".into());
     }

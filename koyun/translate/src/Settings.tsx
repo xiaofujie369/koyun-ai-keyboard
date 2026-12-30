@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { applyTheme, call, installModel, mb, message, useEvent, type AppRule, type Boot, type HistoryItem, type Provider, type RouteName, type Settings, type VoiceModel, type VoiceModels } from "./api";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
+import { applyTheme, call, installModel, mb, message, readConfig, useEvent, type AppRule, type Boot, type HistoryItem, type Provider, type RouteName, type Settings, type VoiceModel, type VoiceModels } from "./api";
 
 const TABS = ["常规", "AI 服务", "语音", "应用规则", "词典", "快捷键", "隐私与历史", "关于"] as const;
 type Tab = (typeof TABS)[number];
@@ -94,14 +94,22 @@ function ProviderCard({ p, hasKey, change, remove, ensureSaved, load }: { p: Pro
     const m = await load();
     return prefix + (m.length ? `连接正常，读到 ${m.length} 个模型。请在下面“模型”里选择。` : "连接正常，但服务没有列出模型，请在下面手填模型名。");
   };
+  const paste = (field: "url" | "key") => (e: ClipboardEvent<HTMLInputElement>) => {
+    const got = readConfig(e.clipboardData.getData("text"));
+    if (field === "url" ? !got.key : !got.url) return; // 普通粘贴，不插手
+    e.preventDefault();
+    if (got.url) change({ ...p, base_url: got.url });
+    if (got.key) setKey(got.key);
+    setState({ text: got.url && got.key ? "从粘贴的内容里认出了地址和 Key，点“保存并读取模型”。" : got.key ? "这是 Key，已填到 API Key 里。" : "这是网址，已填到服务地址里。" });
+  };
   const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
   return (
     <fieldset disabled={busy}>
       <legend>{p.name || "未命名服务"}</legend>
       <Row label="名称"><input value={p.name} onChange={(e) => change({ ...p, name: e.target.value })} /></Row>
-      <Row label="服务地址" hint="例如 https://你的域名/v1。公网地址必须是 https。"><input spellCheck={false} value={p.base_url} placeholder="https://" onChange={(e) => change({ ...p, base_url: e.target.value })} /></Row>
+      <Row label="服务地址" hint="例如 https://你的域名/v1。公网地址必须是 https。"><input spellCheck={false} value={p.base_url} placeholder="https://" onPaste={paste("url")} onChange={(e) => change({ ...p, base_url: e.target.value })} /></Row>
       <Row label="API Key" hint={hasKey ? "已保存在 Windows 凭据管理器。改服务地址后需要重新填写。" : "保存在 Windows 凭据管理器，不写进设置文件。"}>
-        <span className="inline"><input type="password" autoComplete="off" value={key} placeholder={hasKey ? "已保存，填写即替换" : ""} onChange={(e) => setKey(e.target.value)} />
+        <span className="inline"><input type="password" autoComplete="off" value={key} placeholder={hasKey ? "已保存，填写即替换" : ""} onPaste={paste("key")} onChange={(e) => setKey(e.target.value)} />
           <button disabled={!key} onClick={() => void act(async () => { await ensureSaved(); await call("set_key", { provider: p.id, key }); setKey("");
             try { return await read("Key 已保存，"); } catch (e) { throw `Key 已保存，但读不到模型：${message(e)}`; } })}>保存并读取模型</button></span></Row>
       <details><summary>高级</summary>
@@ -183,6 +191,8 @@ export function SettingsView({ boot }: { boot: Boot }) {
       setNote(b.hotkey_errors.length ? { text: `已保存，但${b.hotkey_errors.join("；")}`, bad: true } : { text: "已保存" });
     } catch (e) { setNote({ text: message(e), bad: true }); throw e; }
   };
+  // 关窗口时自动保存；存不了就留在窗口里说明原因，再点一次关闭才放弃。
+  useEvent("closing", () => void (dirty ? save() : Promise.resolve()).then(() => call("close_settings"), (e) => setNote({ text: `还没保存：${message(e)}。再点一次关闭会放弃修改。`, bad: true })));
   const ensureSaved = async () => { if (dirty) await save(); };
   const attempt = async (f: () => Promise<string | void>) => { try { const t = await f(); if (t) setNote({ text: t }); } catch (e) { setNote({ text: message(e), bad: true }); } };
   const rule = (i: number, p: Partial<AppRule>) => set({ app_rules: d.app_rules.map((r, n) => (n === i ? { ...r, ...p } : r)) });

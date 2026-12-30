@@ -7,7 +7,7 @@ mod voice;
 use koyun_core::{provider::Api, settings::Settings, store::Store};
 use koyun_platform::Target;
 use std::{collections::HashMap, sync::Mutex};
-use tauri::{menu::{CheckMenuItem, Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, Manager, WindowEvent};
+use tauri::{menu::{CheckMenuItem, Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, Emitter, Manager, WindowEvent};
 use tokio_util::sync::CancellationToken;
 
 pub struct App {
@@ -67,7 +67,6 @@ fn main() {
             panel::create(h, "reverse", 460.0, 236.0)?;
             let pause = CheckMenuItem::with_id(h, "pause", "暂停翻译快捷键", true, false, None::<&str>)?;
             app.manage(PauseItem(pause.clone()));
-            panel::register_hotkeys(h);
 
             let menu = Menu::new(h)?;
             for (id, label) in [("input", "翻译输入"), ("clip", "翻译剪贴板文字")] {
@@ -96,6 +95,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            panel::register_hotkeys(h);
             if !background {
                 if first_run { panel::open_settings(h) } else { panel::open_input(h, false) }
             }
@@ -106,12 +106,17 @@ fn main() {
                 if w.label() != "settings" {
                     api.prevent_close();
                     let _ = w.hide();
+                } else if !commands::CLOSING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    // 先让界面把没保存的修改存下来。
+                    api.prevent_close();
+                    let _ = w.emit_to("settings", "closing", ());
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::save_settings,
+            commands::close_settings,
             commands::set_key,
             commands::delete_key,
             commands::list_models,
