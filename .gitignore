@@ -79,3 +79,4 @@ tasks/
 koyun/translate/target/
 koyun/translate/node_modules/
 koyun/translate/dist/
+koyun/site/data/

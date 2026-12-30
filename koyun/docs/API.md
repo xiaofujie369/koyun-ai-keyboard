@@ -10,7 +10,7 @@
 
 **地址**：填 `https://域名`、`https://域名/v1` 或完整的 `/chat/completions` 地址都可以，会自动整理。公网地址必须用 https；`localhost` 和内网地址可以用 http。
 
-**Sub2API**：地址填你的 Sub2API 域名，Key 填在那里创建的 `sk-…`。语音识别要看你的 Sub2API 有没有接入对应模型。
+**Sub2API**：地址填你的 Sub2API 域名，Key 填在那里创建的 `sk-…`。语音默认在本机识别，不需要接口；想用在线识别，要看你的 Sub2API 有没有接入对应模型。
 
 **API Key** 存在 Windows 凭据管理器，与域名绑定。换了域名旧 Key 就不再使用，需要重新填写，避免把 Key 发给别的服务器。服务要求跳转时也不跟随。
 

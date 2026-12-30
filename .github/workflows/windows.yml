@@ -74,6 +74,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - run: python3 koyun/tools/check_privacy.py
+      - run: python3 koyun/site/test.py
       - run: cargo test --locked -p msime-client-services --lib koyun_
   panel:
     name: 翻译面板
@@ -98,6 +99,14 @@ jobs:
         run: cargo build --locked --release -p koyun-translate && cargo build --locked --release -p koyun-platform --example selftest
       - name: 界面测试
         run: npx playwright-core install chromium-headless-shell && node tests/ui.mjs
+      - name: 用真模型识别真录音
+        run: |
+          python ../../scripts/fetch_voice_runtime.py --platform windows-x64 --out "$RUNNER_TEMP/voice"
+          cargo run --locked --release -p koyun-speech --example install -- "$RUNNER_TEMP/models"
+          t=sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05
+          curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$t.tar.bz2" | python -c "import sys,tarfile; [t.extract(m,sys.argv[1],filter='data') for t in [tarfile.open(fileobj=sys.stdin.buffer,mode='r|bz2')] for m in t if m.name.endswith('.wav')]" "$RUNNER_TEMP"
+          export MSIME_SHERPA_ONNX_LIBRARY="$(cygpath -w "$(find "$RUNNER_TEMP/voice" -name sherpa-onnx-c-api.dll)")" KOYUN_ASR_MODELS="$RUNNER_TEMP/models" KOYUN_ASR_WAVS="$RUNNER_TEMP/$t/test_wavs"
+          PATH="$(dirname "$(find "$(cygpath "$RUNNER_TEMP")/voice" -name onnxruntime.dll)"):$PATH" cargo test --locked --release -p koyun-speech -- --nocapture
       - name: 真实窗口自检
         timeout-minutes: 3
         run: target/release/examples/selftest.exe
@@ -107,7 +116,7 @@ jobs:
       - name: 第三方许可
         run: |
           python -X utf8 ../../platforms/linux/collect-notices.py cargo "$RUNNER_TEMP/panel-crates.txt" koyun-translate
-          { cat "$RUNNER_TEMP/panel-crates.txt"; for d in react react-dom scheduler @tauri-apps/api; do printf '\n\n==== npm: %s ====\n' "$d"; cat node_modules/$d/LICENSE*; done; printf '\n\n==== Handy (clipboard.rs) ====\n'; cat licenses/Handy-MIT.txt; } > target/release/KoyunTranslate-NOTICES.txt
+          { cat "$RUNNER_TEMP/panel-crates.txt"; for d in react react-dom scheduler @tauri-apps/api; do printf '\n\n==== npm: %s ====\n' "$d"; cat node_modules/$d/LICENSE*; done; printf '\n\n==== Handy (clipboard.rs) ====\n'; cat licenses/Handy-MIT.txt; printf '\n\n==== nlohmann/json ====\n'; cat crates/speech/vendor/nlohmann/LICENSE.MIT; } > target/release/KoyunTranslate-NOTICES.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: panel
@@ -266,5 +275,5 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#windows-v}"
           test "${version%%-*}" = "$(tr -d '[:space:]' < platforms/windows/version.txt)"
-          { cat koyun/docs/RELEASE_NOTES.md; printf '\n<!-- msime-build {"run":%s,"source":"%s","channel":"%s"} -->\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$([[ $version == *-beta* ]] && echo beta || echo stable)"; } > notes.md
+          { cat koyun/docs/RELEASE_NOTES.md; python3 scripts/release-build-marker.py "$version" "$GITHUB_SHA" "$GITHUB_RUN_ID"; } > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --title "Koyun AI Keyboard $version" --notes-file notes.md $([[ $version == *-* ]] && echo --prerelease)

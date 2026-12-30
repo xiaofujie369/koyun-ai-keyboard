@@ -1,7 +1,7 @@
 use crate::{os, panel, voice, App};
 use koyun_core::{
     provider::{origin, Endpoint, Error},
-    settings::{InsertMode, Route, Settings, Term, LANGUAGES, TONES},
+    settings::{InsertMode, Route, Settings, Term, VoiceEngine, LANGUAGES, TONES},
     store::HistoryItem,
     translate::{self, Kind, Message},
 };
@@ -292,29 +292,117 @@ pub fn open_settings(app: AppHandle) {
     panel::open_settings(&app);
 }
 
+fn voice_model(s: &Settings) -> &str {
+    if s.voice_model.is_empty() { koyun_speech::default_model() } else { &s.voice_model }
+}
+
+/// 返回 false 表示要先下载识别模型。
 #[tauri::command(async)]
-pub fn voice_start(w: WebviewWindow, st: State<App>) -> Res<()> {
+pub fn voice_start(w: WebviewWindow, st: State<App>) -> Res<bool> {
     let s = st.settings.lock().unwrap().clone();
     // 先确认能识别再打开麦克风。
-    endpoint(&s, &s.routes.asr).map_err(|e| match e {
-        Error::NotConfigured => "还没有设置语音识别模型，请到“设置 → AI 服务”选择".into(),
-        e => e.to_string(),
-    })?;
+    let model = match s.voice_engine {
+        VoiceEngine::Online => {
+            endpoint(&s, &s.routes.asr).map_err(|e| match e {
+                Error::NotConfigured => "还没有设置在线语音识别，请到“设置 → 语音”选择，或改用本机识别".into(),
+                e => e.to_string(),
+            })?;
+            None
+        }
+        VoiceEngine::Local => {
+            if !koyun_speech::available() {
+                return Err("缺少本机识别组件，请重新安装 Koyun AI Keyboard".into());
+            }
+            let Some(dir) = koyun_speech::installed(&st.models, voice_model(&s)) else { return Ok(false) };
+            Some(voice::LocalModel { dir, hotwords: s.glossary.iter().take(200).map(|t| t.source.clone()).collect() })
+        }
+    };
     let mut slot = st.recording.lock().unwrap();
     *slot = None;
-    let (a, b) = (w.clone(), w.clone());
-    *slot = Some(voice::Recording::start(move |l| { let _ = a.emit_to("input", "level", l); }, move || { let _ = b.emit_to("input", "voice-full", ()); })?);
-    Ok(())
+    let (a, b, c) = (w.clone(), w.clone(), w.clone());
+    *slot = Some(voice::Recording::start(
+        model,
+        move |l| { let _ = a.emit_to("input", "level", l); },
+        move || { let _ = b.emit_to("input", "voice-full", ()); },
+        move |t| { let _ = c.emit_to("input", "voice-partial", t); },
+    )?);
+    Ok(true)
 }
 
 #[tauri::command]
 pub async fn voice_stop(st: State<'_, App>, id: String) -> Res<String> {
     let rec = st.recording.lock().unwrap().take().ok_or("没有在录音")?;
-    let wav = rec.finish()?;
-    let s = st.settings.lock().unwrap().clone();
-    let ep = endpoint(&s, &s.routes.asr).map_err(|e| e.to_string())?;
+    let finished = rec.finish()?;
     let (_job, cancel) = Job::start(&st, &id);
-    st.api.transcribe(&ep, wav, &cancel).await.map_err(|e| if e == Error::Empty { "没有听出内容，请再说一次".into() } else { e.to_string() })
+    let text = match finished {
+        voice::Finished::Text(mut local) => tokio::select! {
+            r = local.text() => r?,
+            _ = cancel.cancelled() => return Err(Error::Cancelled.to_string()),
+        },
+        voice::Finished::Wav(wav) => {
+            let s = st.settings.lock().unwrap().clone();
+            let ep = endpoint(&s, &s.routes.asr).map_err(|e| e.to_string())?;
+            match st.api.transcribe(&ep, wav, &cancel).await {
+                Err(Error::Empty) => String::new(),
+                r => r.map_err(|e| e.to_string())?,
+            }
+        }
+    };
+    if text.is_empty() { Err("没有听出内容，请再说一次".into()) } else { Ok(text) }
+}
+
+#[derive(Serialize)]
+pub struct VoiceModels {
+    available: bool,
+    selected: String,
+    models: Vec<koyun_speech::LocalModelStatus>,
+}
+
+#[tauri::command(async)]
+pub fn voice_models(st: State<App>) -> VoiceModels {
+    let selected = voice_model(&st.settings.lock().unwrap()).to_owned();
+    VoiceModels { available: koyun_speech::available(), selected, models: koyun_speech::models(&st.models) }
+}
+
+/// 下载只在用户点了之后开始。`files` 为真时改从用户选的文件安装。
+#[tauri::command(async)]
+pub fn voice_model_install(app: AppHandle, st: State<App>, id: String, files: bool, on_progress: Channel<koyun_speech::InstallProgress>) -> Res<bool> {
+    let picked = if files {
+        let Some(f) = app.dialog().file().add_filter("识别模型", &["bz2", "onnx"]).blocking_pick_files() else { return Ok(false) };
+        f.into_iter().filter_map(|f| f.into_path().ok()).collect()
+    } else {
+        vec![]
+    };
+    let cancel = {
+        let mut slot = st.model_cancel.lock().unwrap();
+        *slot = Default::default();
+        slot.clone()
+    };
+    let mut last = (String::new(), u64::MAX);
+    let mut progress = |p: koyun_speech::InstallProgress| {
+        let now = (p.stage.to_owned(), p.downloaded * 100 / p.total.max(1));
+        if now != last {
+            let _ = on_progress.send(p);
+            last = now;
+        }
+    };
+    if files { koyun_speech::import(&st.models, &id, &picked, &mut progress, &cancel) } else { koyun_speech::install(&st.models, &id, &mut progress, &cancel) }?;
+    let _ = app.emit("models", ());
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn voice_model_cancel(st: State<App>) {
+    st.model_cancel.lock().unwrap().store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command(async)]
+pub fn voice_model_remove(app: AppHandle, w: WebviewWindow, st: State<App>, id: String) -> Res<()> {
+    only_settings(&w)?;
+    koyun_speech::release_idle(0);
+    koyun_speech::remove(&st.models, &id)?;
+    let _ = app.emit("models", ());
+    Ok(())
 }
 
 #[tauri::command(async)]

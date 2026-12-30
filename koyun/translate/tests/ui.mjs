@@ -11,7 +11,7 @@ const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "FAIL", what, 
 
 const settings = { schema: 1, providers: [{ id: "p1", name: "Sub2API", base_url: "https://sub.example.com/v1", temperature: null, max_tokens: null, timeout_secs: 60 }],
   routes: { translate: { provider: "p1", model: "fast" }, premium: { provider: "p1", model: "best" }, writing: { provider: "", model: "" }, asr: { provider: "p1", model: "whisper-1" }, fallback: { provider: "", model: "" } },
-  target_lang: "en", reverse_lang: "zh-CN", tone: "natural", custom_prompt: "", realtime: false, insert_mode: "paste", hotkeys: { input: "Ctrl+Alt+Space", reverse: "Ctrl+Alt+T", voice: "Ctrl+Alt+Y" }, theme: "light", opacity: 100, history_enabled: false, app_rules: [], glossary: [], panel_position: null };
+  voice_engine: "local", voice_model: "", target_lang: "en", reverse_lang: "zh-CN", tone: "natural", custom_prompt: "", realtime: false, insert_mode: "paste", hotkeys: { input: "Ctrl+Alt+Space", reverse: "Ctrl+Alt+T", voice: "Ctrl+Alt+Y" }, theme: "light", opacity: 100, history_enabled: false, app_rules: [], glossary: [], panel_position: null };
 const boot = { settings, keys: ["p1"], languages: [["en", "英语"], ["ja", "日语"], ["zh-CN", "简体中文"]], tones: [["natural", "自然"], ["business", "商务"]], hotkey_errors: [], version: "0.1.0" };
 
 function mock(boot) {
@@ -34,7 +34,13 @@ function mock(boot) {
       if (cmd === "list_models") return ["fast", "best"];
       if (cmd === "test_model") return "0.8 秒：Hello";
       if (cmd === "history") return [];
-      if (cmd === "voice_stop") return "说的话";
+      if (cmd === "voice_start") return window.installed ?? true;
+      if (cmd === "voice_models") return { available: true, selected: "m1", models: [["m1", "中英流式", 133895136, 5e8], ["m2", "高精度", 841730611, 15e8]].map(([id, title, size, memory]) => ({ id, title, description: "说明", languages: ["zh", "en"], installed: id === "m1" && (window.installed ?? true), installed_size: size, archive_size: size, memory, license_spdx: "Apache-2.0", license_source: "", license_notice: "来源", import_files: [{ name: "a.tar.bz2", url: "https://github.com/x/a.tar.bz2" }] })) };
+      if (cmd === "voice_model_install") {
+        for (let i = 0; i < 3; i++) { await wait(window.delay); cbs[a.onProgress.id]({ index: i, message: { stage: "download", downloaded: i * 50, total: 100 } }); }
+        await wait(window.delay * 10); window.installed = true; return true;
+      }
+      if (cmd === "voice_stop") { await wait(window.delay); return "说的话"; }
       if (cmd === "insert") return { confirmed: window.confirmed ?? true };
       if (cmd === "cancel") { cancelled.add(a.id); return; }
       if (cmd === "translate") {
@@ -107,6 +113,27 @@ async function voice() {
   await t.fire("open", { ...target, voice: true }); await t.page.getByRole("button", { name: "填入" }).waitFor();
   check(await t.src.inputValue() === "说的话" && await t.out.inputValue() === "EN(说的话)" && (await t.calls("insert")).length === 0, "语音识别后自动翻译，不自动填入"); await t.page.close();
 }
+async function localVoice() {
+  const t = await open("input"); await t.page.evaluate(() => { window.installed = false; }); await t.src.fill("前文");
+  const mic = t.page.getByRole("button", { name: "语音", exact: true });
+  await mic.click(); await t.page.getByRole("button", { name: "下载", exact: true }).waitFor(); await t.shot("voice-download");
+  check((await t.calls("voice_model_install")).length === 0 && (await t.page.getByRole("status").innerText()).includes("134 MB"), "没有模型时先问，不自动下载");
+  await t.page.getByRole("button", { name: "下载", exact: true }).click(); await t.page.getByText("正在下载 50%").waitFor();
+  await t.page.getByText("识别模型装好了").waitFor(); await mic.click(); await t.page.getByRole("button", { name: "说完了" }).waitFor();
+  await t.fire("voice-partial", "边说"); await t.fire("voice-partial", "边说边出字"); await t.shot("voice-partial");
+  check(await t.src.inputValue() === "前文\n边说边出字" && await t.src.evaluate((e) => e.readOnly), "边说边出字，接在已有原文后面");
+  await t.page.keyboard.press("Escape");
+  check(await t.src.inputValue() === "前文" && (await t.calls("voice_cancel")).length === 1, "Esc 取消录音并恢复原文");
+  await t.fire("voice-partial", "迟到的字"); check(await t.src.inputValue() === "前文", "取消后不接受迟到的识别结果"); await t.page.close();
+}
+async function voiceSettings() {
+  const t = await open("settings", {}, { width: 760, height: 640 }); await t.page.getByRole("button", { name: "语音", exact: true }).click();
+  await t.page.getByText("中英流式").waitFor(); await t.shot("voice-settings");
+  await t.page.getByRole("button", { name: "下载", exact: true }).click(); await t.page.getByText("已装好").waitFor();
+  await t.page.getByRole("button", { name: "保存" }).click(); await t.page.waitForFunction(() => window.calls.some((c) => c[0] === "save_settings"));
+  check((await t.calls("save_settings"))[0].settings.voice_model === "m2", "装好的模型设为使用中");
+  await t.page.getByLabel("在哪里识别").selectOption("online"); check(await t.page.getByLabel("在线语音识别模型").inputValue() === "whisper-1", "可以改用在线识别"); await t.page.close();
+}
 async function reverse() {
   const t = await open("reverse"); await t.fire("open", { text: "Can you ship today?", auto: true, lang: "zh-CN" }); await t.page.getByRole("button", { name: "复制译文" }).waitFor();
   const [c] = await t.calls("translate"); check(c.req.kind === "reverse" && c.req.target_lang === "zh-CN", "选中文字自动译回中文", c); await t.shot("reverse");
@@ -127,5 +154,5 @@ async function settingsFlow() {
 }
 async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
 
-await Promise.all([inputFlow, composition, races, refusal, voice, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await Promise.all([inputFlow, composition, races, refusal, voice, localVoice, voiceSettings, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
 await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

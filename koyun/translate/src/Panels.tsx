@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { call, message, translate, useEvent, type Boot, type Kind } from "./api";
+import { call, installModel, mb, message, translate, useEvent, type Boot, type Kind, type VoiceModel, type VoiceModels } from "./api";
 
 type Job = ReturnType<typeof translate>;
 type Notice = { text: string; bad?: boolean } | null;
@@ -33,6 +33,7 @@ function autoGrow(el: HTMLTextAreaElement | null) {
   el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
 }
 
+const append = (a: string, b: string) => (a.trim() ? `${a.trimEnd()}\n${b}` : b);
 type Open = { app: string; voice: boolean; password: boolean; elevated: boolean; disabled: boolean; target_lang: string; tone: string };
 
 export function InputPanel({ boot }: { boot: Boot }) {
@@ -49,6 +50,11 @@ export function InputPanel({ boot }: { boot: Boot }) {
   const [target, setTarget] = useState<Open | null>(null);
   const [recording, setRecording] = useState(false);
   const [level, setLevel] = useState(0);
+  /** 边说边出的文字，说完后并入原文。 */
+  const [partial, setPartial] = useState("");
+  /** 需要先下载的识别模型。 */
+  const [need, setNeed] = useState<VoiceModel | null>(null);
+  const [loading, setLoading] = useState("");
   const job = useRef<Job | null>(null);
   const moved = useRef(false);
   const ime = useRef(false);
@@ -61,7 +67,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
   const ready = s.routes.translate.provider !== "" && s.routes.translate.model !== "" && boot.keys.includes(s.routes.translate.provider);
   const blocked = target?.password ? "焦点在密码框里，不会翻译或填入。" : target?.disabled ? `你在应用规则里停用了 ${target.app}。` : null;
 
-  useLayoutEffect(() => autoGrow(input.current), [source]);
+  useLayoutEffect(() => autoGrow(input.current), [source, partial]);
   useLayoutEffect(() => autoGrow(out.current), [output]);
 
   const stop = () => { job.current?.cancel(); job.current = null; };
@@ -106,23 +112,34 @@ export function InputPanel({ boot }: { boot: Boot }) {
   };
 
   const close = () => {
-    stop(); setBusy(null); setRecording(false);
+    stop(); setBusy(null); setRecording(false); setPartial(""); setNeed(null);
     void call("hide", { moved: moved.current }); moved.current = false;
   };
 
   const startVoice = async () => {
     setNotice(null);
-    try { await call("voice_start"); setLevel(0); setRecording(true); } catch (e) { setNotice({ text: message(e), bad: true }); }
+    setNeed(null); setPartial("");
+    try {
+      if (await call<boolean>("voice_start")) { setLevel(0); setRecording(true); }
+      else { const v = await call<VoiceModels>("voice_models"); setNeed(v.models.find((m) => m.id === v.selected) ?? v.models[0]); }
+    } catch (e) { setNotice({ text: message(e), bad: true }); }
+  };
+  const download = async (m: VoiceModel) => {
+    setLoading("正在连接…");
+    try { await installModel(m.id, false, setLoading); setNeed(null); setNotice({ text: "识别模型装好了，点“语音”开始说话。" }); }
+    catch (e) { setNotice(message(e) === "已取消" ? null : { text: message(e), bad: true }); }
+    finally { setLoading(""); }
   };
   const stopVoice = async () => {
     if (!recording) return;
     setRecording(false); setBusy("asr");
     try {
       const text = await call<string>("voice_stop", { id: "asr" });
-      const joined = source.trim() ? `${source.trimEnd()}\n${text}` : text;
+      const joined = append(source, text);
+      setPartial("");
       setSource(joined); setBusy(null);
       void run("translate", false, joined);
-    } catch (e) { setBusy(null); if (message(e) !== "已取消") setNotice({ text: message(e), bad: true }); }
+    } catch (e) { setBusy(null); setPartial(""); if (message(e) !== "已取消") setNotice({ text: message(e), bad: true }); }
   };
 
   useEvent<Open>("open", (o) => {
@@ -132,6 +149,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
     if (o.voice && !o.password && !o.disabled) { if (recording) void stopVoice(); else void startVoice(); }
   });
   useEvent<number>("level", setLevel);
+  useEvent<string>("voice-partial", (t) => { if (recording || busy === "asr") setPartial(t); });
   useEvent("voice-full", () => void stopVoice());
 
   // 停止输入 0.6 秒后自动翻译（默认关闭）。选词期间和译文被手改过时不触发。
@@ -146,7 +164,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
     if (composing(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
-      if (recording) { setRecording(false); void call("voice_cancel"); }
+      if (recording) { setRecording(false); setPartial(""); void call("voice_cancel"); }
       else if (busy === "asr") void call("cancel", { id: "asr" });
       else if (busy) { stop(); setBusy(null); setOutput(""); } else close();
     } else if (e.key === "Enter" && e.ctrlKey && !e.repeat) {
@@ -163,9 +181,11 @@ export function InputPanel({ boot }: { boot: Boot }) {
           <select aria-label="语气" value={tone} onChange={(e) => setTone(e.target.value)}>{boot.tones.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></>}>
         {!ready && <p className="notice">还没有配置 AI 服务。<button className="link" onClick={() => void call("open_settings")}>去设置</button></p>}
         {blocked && <p className="notice bad" role="alert">{blocked}</p>}
-        <textarea ref={input} className="source" aria-label="原文" rows={1} maxLength={8000} value={source} placeholder={recording ? "正在听…" : "用你的语言输入"}
+        <textarea ref={input} className="source" aria-label="原文" rows={1} maxLength={8000} value={partial ? append(source, partial) : source} readOnly={recording || busy === "asr"} placeholder={recording ? "正在听…" : "用你的语言输入"}
           onCompositionStart={() => { ime.current = true; }} onCompositionEnd={() => { ime.current = false; setSettled((n) => n + 1); }}
           onChange={(e) => { setSource(e.target.value); if (busy === "translate") { stop(); setBusy(null); setOutput(""); } }} />
+        {need && <p className="notice" role="status">{loading || `第一次用语音要先下载识别模型“${need.title}”（${mb(need.archive_size)}）。之后在本机识别，录音不离开电脑。`}
+          {" "}{loading ? <button className="link" onClick={() => void call("voice_model_cancel")}>取消</button> : <button className="link" onClick={() => void download(need)}>下载</button>}</p>}
         <div className="rule" />
         <textarea ref={out} className={`output ${output && !fresh && !busy ? "stale" : ""}`} aria-label="译文" rows={1} value={output} readOnly={!!busy || !output}
           placeholder={busy === "translate" ? "正在翻译…" : busy === "asr" ? "正在识别…" : "译文"} onChange={(e) => { setOutput(e.target.value); setEdited(true); }} />

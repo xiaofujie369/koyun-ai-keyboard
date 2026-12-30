@@ -112,12 +112,24 @@ impl Default for Hotkeys {
     }
 }
 
+/// 语音识别在哪里进行。默认在本机，录音不离开电脑。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceEngine {
+    #[default]
+    Local,
+    Online,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub schema: u32,
     pub providers: Vec<Provider>,
     pub routes: Routes,
+    pub voice_engine: VoiceEngine,
+    /// 本机识别模型，留空用默认的。
+    pub voice_model: String,
     pub target_lang: String,
     pub reverse_lang: String,
     pub tone: String,
@@ -139,6 +151,8 @@ impl Default for Settings {
             schema: 1,
             providers: vec![],
             routes: Routes::default(),
+            voice_engine: VoiceEngine::Local,
+            voice_model: String::new(),
             target_lang: "en".into(),
             reverse_lang: "zh-CN".into(),
             tone: "natural".into(),

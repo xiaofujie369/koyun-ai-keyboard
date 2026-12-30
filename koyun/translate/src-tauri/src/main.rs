@@ -18,6 +18,9 @@ pub struct App {
     pub target: Mutex<Option<Target>>,
     pub jobs: Mutex<HashMap<String, CancellationToken>>,
     pub recording: Mutex<Option<voice::Recording>>,
+    /// 识别模型目录，与输入法共用。
+    pub models: std::path::PathBuf,
+    pub model_cancel: Mutex<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub hotkey_errors: Mutex<Vec<String>>,
 }
 
@@ -47,7 +50,14 @@ fn main() {
                 target: Mutex::default(),
                 jobs: Mutex::default(),
                 recording: Mutex::default(),
+                models: app.path().config_dir()?.join("com.koyun.keyboard.shell").join("voice-models"),
+                model_cancel: Mutex::default(),
                 hotkey_errors: Mutex::default(),
+            });
+            // 模型占几百 MB 内存，五分钟不用就释放。
+            std::thread::spawn(|| loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                koyun_speech::release_idle(300);
             });
             let h = app.handle();
             panel::create(h, "input", 460.0, 236.0)?;
@@ -104,6 +114,10 @@ fn main() {
             commands::voice_start,
             commands::voice_stop,
             commands::voice_cancel,
+            commands::voice_models,
+            commands::voice_model_install,
+            commands::voice_model_cancel,
+            commands::voice_model_remove,
             commands::history,
             commands::history_favorite,
             commands::history_delete,

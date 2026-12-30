@@ -1,14 +1,14 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
-import { applyTheme, call, message, useEvent, type AppRule, type Boot, type HistoryItem, type Provider, type RouteName, type Settings } from "./api";
+import { applyTheme, call, installModel, mb, message, useEvent, type AppRule, type Boot, type HistoryItem, type Provider, type RouteName, type Settings, type VoiceModel, type VoiceModels } from "./api";
 
-const TABS = ["常规", "AI 服务", "应用规则", "词典", "快捷键", "隐私与历史", "关于"] as const;
+const TABS = ["常规", "AI 服务", "语音", "应用规则", "词典", "快捷键", "隐私与历史", "关于"] as const;
 type Tab = (typeof TABS)[number];
 const PRESETS = [["Sub2API", ""], ["OpenAI", "https://api.openai.com/v1"], ["其他兼容服务", ""]] as const;
 const ROUTES: [RouteName, string, string][] = [
   ["translate", "翻译", "必填。选速度快的模型。"],
   ["premium", "高质量重译", "可选。设置后面板会多出“高质量重译”。"],
   ["writing", "润色", "可选。不设置就用翻译模型。"],
-  ["asr", "语音识别", "用语音输入时需要，例如 whisper-1。"],
+  ["asr", "在线语音识别", "录音会发给这个服务。例如 gpt-transcribe、whisper-1。"],
   ["fallback", "备用", "可选。主模型在出字前失败时改用它，文字也会发给它。"],
 ];
 
@@ -68,6 +68,42 @@ function ProviderCard({ p, hasKey, change, remove, ensureSaved, models, setModel
   );
 }
 
+const LANGS: Record<string, string> = { zh: "中文", en: "英语", ja: "日语", ko: "韩语", yue: "粤语" };
+
+function VoiceModelList({ selected, select }: { selected: string; select: (id: string) => void }) {
+  const [v, setV] = useState<VoiceModels | null>(null);
+  const [work, setWork] = useState<{ id: string; text: string; bad?: boolean; busy?: boolean } | null>(null);
+  const load = () => void call<VoiceModels>("voice_models").then(setV, (e) => setWork({ id: "", text: message(e), bad: true }));
+  useEffect(load, []);
+  useEvent("models", load);
+  if (!v) return null;
+  const current = selected || v.models[0]?.id;
+  const install = async (m: VoiceModel, files: boolean) => {
+    setWork({ id: m.id, text: files ? "" : "正在连接…", busy: true });
+    try {
+      const done = await installModel(m.id, files, (text) => setWork({ id: m.id, text, busy: true }));
+      setWork(done ? { id: m.id, text: "已装好" } : null);
+      if (done) select(m.id);
+    } catch (e) { setWork(message(e) === "已取消" ? null : { id: m.id, text: message(e), bad: true }); }
+  };
+  return <>
+    {!v.available && <p className="notice bad" role="alert">缺少本机识别组件，请重新安装 Koyun AI Keyboard。</p>}
+    <p className="lead">模型只需下载一次，输入法自带的语音输入也用同一份。</p>
+    {v.models.map((m) => <fieldset key={m.id}><legend>{m.title}</legend>
+      <p>{m.description}</p>
+      <p className="notice">{m.languages.map((l) => LANGS[l] ?? l).join("、")}，下载 {mb(m.archive_size)}，使用时约占 {(m.memory / 1e9).toFixed(1)} GB 内存</p>
+      <div className="actions">
+        {m.installed ? <><label><input type="radio" name="voice-model" checked={current === m.id} onChange={() => select(m.id)} /> 使用这个</label>
+          <button disabled={work?.busy} onClick={() => void call("voice_model_remove", { id: m.id }).then(() => setWork(null), (e) => setWork({ id: m.id, text: message(e), bad: true }))}>删除</button></>
+          : work?.busy && work.id === m.id ? <button onClick={() => void call("voice_model_cancel")}>取消</button>
+            : <><button disabled={work?.busy} onClick={() => void install(m, false)}>下载</button><button disabled={work?.busy} onClick={() => void install(m, true)}>从文件安装…</button></>}
+      </div>
+      {work?.id === m.id && work.text && <p className={`notice ${work.bad ? "bad" : ""}`} role={work.bad ? "alert" : "status"}>{work.text}</p>}
+      <details><summary>来源和手动下载地址</summary><p className="notice">{m.license_notice}</p>{m.import_files.map((f) => <p className="notice" key={f.name}>{f.url}</p>)}</details>
+    </fieldset>)}
+  </>;
+}
+
 export function SettingsView({ boot }: { boot: Boot }) {
   const [tab, setTab] = useState<Tab>(boot.settings.providers.length ? "常规" : "AI 服务");
   const [d, setDraft] = useState<Settings>(boot.settings);
@@ -101,6 +137,18 @@ export function SettingsView({ boot }: { boot: Boot }) {
   const rule = (i: number, p: Partial<AppRule>) => set({ app_rules: d.app_rules.map((r, n) => (n === i ? { ...r, ...p } : r)) });
   const shown = history.filter((h) => !find || (h.source + h.translation).toLowerCase().includes(find.toLowerCase()));
 
+  const route = ([r, label, hint]: (typeof ROUTES)[number]) => {
+    const v = d.routes[r];
+    const upd = (p: Partial<typeof v>) => set({ routes: { ...d.routes, [r]: { ...v, ...p } } });
+    return <div className="row" key={r}><span><b>{label}</b><small>{hint}</small>{tests[r] && <small role="status">{tests[r]}</small>}</span><span className="inline">
+      <Pick label={`${label}用的服务`} value={v.provider} empty="不使用" options={d.providers.map((p) => [p.id, p.name || "未命名"])} onChange={(x) => upd({ provider: x })} />
+      <input aria-label={`${label}模型`} spellCheck={false} placeholder="模型名" list={`models-${v.provider}`} value={v.model} onChange={(e) => upd({ model: e.target.value })} />
+      {r !== "asr" && <button aria-label={`测试${label}模型`} disabled={!v.provider || !v.model || !boot.keys.includes(v.provider)} onClick={() => {
+        setTests((t) => ({ ...t, [r]: "测试中…" }));
+        void ensureSaved().then(() => call<string>("test_model", { provider: v.provider, model: v.model })).then((x) => setTests((t) => ({ ...t, [r]: x })), (e) => setTests((t) => ({ ...t, [r]: message(e) })));
+      }}>测试</button>}</span></div>;
+  };
+
   return (
     <div className="settings">
       <nav aria-label="设置分类">{TABS.map((t) => <button key={t} aria-current={t === tab ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
@@ -127,17 +175,12 @@ export function SettingsView({ boot }: { boot: Boot }) {
             set({ routes, providers: [...d.providers, { id, name: name === "其他兼容服务" ? "" : name, base_url: url, temperature: null, max_tokens: null, timeout_secs: 60 }] });
           }}>添加{name === "其他兼容服务" ? name : ` ${name}`}</button>)}</div>
           {d.providers.length > 0 && <><h2>模型</h2>
-            {ROUTES.map(([r, label, hint]) => {
-              const v = d.routes[r];
-              const upd = (p: Partial<typeof v>) => set({ routes: { ...d.routes, [r]: { ...v, ...p } } });
-              return <div className="row" key={r}><span><b>{label}</b><small>{hint}</small>{tests[r] && <small role="status">{tests[r]}</small>}</span><span className="inline">
-                <Pick label={`${label}用的服务`} value={v.provider} empty="不使用" options={d.providers.map((p) => [p.id, p.name || "未命名"])} onChange={(x) => upd({ provider: x })} />
-                <input aria-label={`${label}模型`} spellCheck={false} placeholder="模型名" list={`models-${v.provider}`} value={v.model} onChange={(e) => upd({ model: e.target.value })} />
-                {r !== "asr" && <button aria-label={`测试${label}模型`} disabled={!v.provider || !v.model || !boot.keys.includes(v.provider)} onClick={() => {
-                  setTests((t) => ({ ...t, [r]: "测试中…" }));
-                  void ensureSaved().then(() => call<string>("test_model", { provider: v.provider, model: v.model })).then((x) => setTests((t) => ({ ...t, [r]: x })), (e) => setTests((t) => ({ ...t, [r]: message(e) })));
-                }}>测试</button>}</span></div>;
-            })}</>}
+            {ROUTES.filter(([r]) => r !== "asr").map(route)}</>}
+        </>}
+        {tab === "语音" && <>
+          <Row label="在哪里识别" hint="本机识别时录音不离开这台电脑，只有识别出的文字会发给翻译服务。"><Pick value={d.voice_engine} options={[["local", "本机（推荐）"], ["online", "在线服务"]]} onChange={(v) => set({ voice_engine: v as Settings["voice_engine"] })} /></Row>
+          {d.voice_engine === "local" ? <VoiceModelList selected={d.voice_model} select={(id) => set({ voice_model: id })} />
+            : d.providers.length ? ROUTES.filter(([r]) => r === "asr").map(route) : <p className="notice">请先在“AI 服务”里添加一个服务。</p>}
         </>}
         {tab === "应用规则" && <>
           <p className="lead">按程序指定语言和语气。程序名是任务管理器“详细信息”里的名字，例如 WeChat.exe。</p>

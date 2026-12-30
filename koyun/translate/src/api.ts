@@ -10,6 +10,7 @@ export type Term = { source: string; target: string };
 export type RouteName = "translate" | "premium" | "writing" | "asr" | "fallback";
 export type Settings = {
   schema: number; providers: Provider[]; routes: Record<RouteName, Route>;
+  voice_engine: "local" | "online"; voice_model: string;
   target_lang: string; reverse_lang: string; tone: string; custom_prompt: string; realtime: boolean; insert_mode: InsertMode;
   hotkeys: { input: string; reverse: string; voice: string }; theme: string; opacity: number; history_enabled: boolean;
   app_rules: AppRule[]; glossary: Term[]; panel_position: [number, number] | null;
@@ -17,6 +18,8 @@ export type Settings = {
 export type Boot = { settings: Settings; keys: string[]; languages: [string, string][]; tones: [string, string][]; hotkey_errors: string[]; version: string };
 export type HistoryItem = { id: number; time: number; source: string; translation: string; target_lang: string; app: string; favorite: boolean };
 export type Translation = { text: string; model: string; missing: string[] };
+export type VoiceModel = { id: string; title: string; description: string; languages: string[]; installed: boolean; installed_size: number; archive_size: number; memory: number; license_spdx: string; license_source: string; license_notice: string; import_files: { name: string; url: string }[] };
+export type VoiceModels = { available: boolean; selected: string; models: VoiceModel[] };
 export type Kind = "translate" | "polish" | "reverse";
 
 export const call = <T = void>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
@@ -29,6 +32,16 @@ export function translate(req: { kind: Kind; text: string; target_lang: string; 
   channel.onmessage = (t) => { if (live) onText(t); };
   const done = invoke<Translation>("translate", { req: { ...req, id }, onText: channel }).finally(() => { live = false; });
   return { done, cancel: () => { live = false; void call("cancel", { id }); } };
+}
+
+export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+
+/** 下载或从文件安装识别模型。返回 false 表示用户没有选文件。 */
+export function installModel(id: string, files: boolean, onText: (t: string) => void) {
+  const channel = new Channel<{ stage: string; downloaded: number; total: number }>();
+  let live = true;
+  channel.onmessage = (p) => { if (live) onText(`${{ download: "正在下载", import: "正在读取" }[p.stage] ?? "正在安装"} ${Math.floor((p.downloaded * 100) / Math.max(1, p.total))}%`); };
+  return call<boolean>("voice_model_install", { id, files, onProgress: channel }).finally(() => { live = false; });
 }
 
 /** 监听后端事件，始终调用最新的处理函数。 */
