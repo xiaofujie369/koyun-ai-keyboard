@@ -26,12 +26,25 @@ const server = http.createServer((q, r) => {
 await new Promise((r) => server.once("listening", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
+/** 出问题时看清现场：进程命令行、窗口、调试端口、截图。 */
+const scene = async (name) => {
+  const ps = (c) => { try { return execFileSync("powershell", ["-NoProfile", "-Command", c], { encoding: "utf8", timeout: 40000 }); } catch (e) { return e.message; } };
+  console.log(`---- 现场 ${name}：面板退出码 ${exited}`);
+  console.log(ps(`Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'KoyunTranslate|msedgewebview2|selftest' } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }; Get-Process KoyunTranslate -ErrorAction SilentlyContinue | Format-List Id,Responding,MainWindowTitle,CPU | Out-String; Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 9333 | Out-String; whoami /groups | Select-String 'Label'`));
+  console.log(await fetch("http://127.0.0.1:9333/json/list").then((r) => r.text()).catch((e) => `调试端口 ${e.cause?.code ?? e.message}`));
+  ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); New-Item -Force -ItemType Directory shots | Out-Null; $i.Save("$PWD\\shots\\${name}.png")`);
+};
 const target = spawn(helper, ["--target", "edit"], { stdio: "inherit" });
-const panel = spawn(app, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" }, stdio: "inherit" });
-let exited = null; panel.on("exit", (c) => (exited = c));
+const start = () => { const p = spawn(app, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" }, stdio: "inherit" }); p.on("exit", (c) => { if (p === panel) exited = c; }); return p; };
+let exited = null, panel = start();
 let browser;
 try {
-  browser = await until(() => { if (exited !== null) throw new Error("退出"); return chromium.connectOverCDP("http://127.0.0.1:9333"); }, "面板启动", 40000);
+  const attach = (ms) => until(() => chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 5000 }), "面板启动", ms);
+  browser = await attach(25000).catch(async () => {
+    await scene("env"); // 环境变量没生效时，改用 WebView2 的策略项
+    execFileSync("reg", ["add", "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", path.basename(app), "/d", "--remote-debugging-port=9333", "/f"]);
+    panel.kill(); await wait(2500); exited = null; panel = start(); return attach(25000);
+  });
   const page = (view) => until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(`view=${view}`)), `${view} 窗口`);
   const s = await page("settings"); check(true, "首次启动打开设置");
   await s.getByRole("button", { name: "AI 服务" }).click(); await s.getByRole("button", { name: "添加 Sub2API" }).click();
@@ -62,6 +75,6 @@ try {
   spawn(app, []); await wait(1500); check(exited === null, "重复启动不会开第二个");
   await s.getByRole("button", { name: "清除全部数据" }).click(); await s.getByRole("button", { name: "确定，全部删除" }).click(); await s.getByText("已全部清除").waitFor();
   check(!fs.existsSync(path.join(data, "history.json")) && !execFileSync("cmdkey", ["/list"], { encoding: "utf8" }).includes("KoyunTranslate"), "清除数据后历史和 Key 都不在了");
-} catch (e) { check(false, "流程中断", e.message); }
+} catch (e) { check(false, "流程中断", e.message); await scene("end"); }
 finally { await browser?.close().catch(() => {}); panel.kill(); target.kill(); server.close(); }
 console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

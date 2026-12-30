@@ -115,8 +115,11 @@ jobs:
         timeout-minutes: 3
         run: target/release/examples/selftest.exe
       - name: 全流程
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: node tests/e2e-windows.mjs target/release/KoyunTranslate.exe target/release/examples/selftest.exe
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: panel-shots, path: koyun/translate/shots/, if-no-files-found: ignore, retention-days: 5}
       - name: 第三方许可
         run: |
           python -X utf8 ../../platforms/linux/collect-notices.py cargo "$RUNNER_TEMP/panel-crates.txt" koyun-translate
