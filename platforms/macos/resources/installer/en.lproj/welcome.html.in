@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><style>body { font: -apple-system-body; font-family: -apple-system, sans-serif; }</style></head>
+<body>
+<p>This package installs @NAME@ (@EN_NAME@) in your Applications folder, where Finder shows it as @NAME@, and installs its input method. You will be asked for an administrator password.</p>
+</body>
+</html>

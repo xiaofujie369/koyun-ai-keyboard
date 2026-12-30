@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><style>body { font: -apple-system-body; font-family: -apple-system, sans-serif; }</style></head>
+<body>
+<p>@NAME@ (@EN_NAME@) is installed. A few steps remain:</p>
+<ol>
+<li>Add @NAME@ in System Settings → Keyboard → Text Input → Input Sources (click Edit…). There is no need to log out, even the first time.</li>
+<li>Once added, choose @MODE@ (or another of its modes) from the input menu in the menu bar, or press Control-Space to switch to it.</li>
+</ol>
+<p>Other users of this Mac open @NAME@ once, so that it prepares their dictionary.</p>
+</body>
+</html>

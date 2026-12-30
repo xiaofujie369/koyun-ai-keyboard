@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head><meta charset="utf-8"><style>body { font: -apple-system-body; font-family: -apple-system, sans-serif; }</style></head>
+<body>
+<p>「@NAME@」已安装。还差几步：</p>
+<ol>
+<li>到「系统设置」→「键盘」→「文字输入」→「输入法」中点「编辑…」，添加「@NAME@」。第一次安装也不需要退出登录。</li>
+<li>添加后在菜单栏的输入法菜单中选「@NAME@」，或按 Control+空格 切换。</li>
+</ol>
+<p>这台 Mac 上的其他用户各自打开一次「@NAME@」，它会为每个用户准备词库。</p>
+</body>
+</html>

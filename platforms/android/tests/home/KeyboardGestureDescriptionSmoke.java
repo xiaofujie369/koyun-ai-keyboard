@@ -1,0 +1,35 @@
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** 设置页的滑动说明要解释方向和开关关系。 */
+public final class KeyboardGestureDescriptionSmoke {
+    public static void main(String[] args) throws Exception {
+        Path source = repoRoot().resolve("platforms/android/java/app/msime/android/home/KeyboardOptionsPage.java");
+        String text = Files.readString(source, StandardCharsets.UTF_8);
+        check(text.contains("GroupCard.Row[] directionRow")
+                && text.contains("pickSwipeDirection(swipeDirection, directionRow[0])")
+                && text.contains("row.setValue(swipeDirectionLabel(value));")
+                && text.contains("KeyboardSheets.saveLocal(this, AndroidLocalSettings.SWIPE_SYMBOLS_DIRECTION, value,"),
+            "滑动方向保存后必须立即更新行尾显示并重载设置页");
+        Path expression = repoRoot().resolve("platforms/android/java/app/msime/android/home/ExpressionPage.java");
+        String expressionText = Files.readString(expression, StandardCharsets.UTF_8);
+        check(expressionText.contains("QUOTE_STYLE_LABELS, quote)).help(QUOTE_STYLE_DESCRIPTION);"),
+            "引号样式的长说明必须收进「?」");
+        System.out.println("Keyboard gesture descriptions passed");
+    }
+
+    private static Path repoRoot() {
+        Path path = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        while (path != null) {
+            if (Files.isRegularFile(path.resolve("platforms/android/java/app/msime/android/home/KeyboardOptionsPage.java"))) return path;
+            path = path.getParent();
+        }
+        throw new IllegalStateException("repository root not found");
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}
