@@ -75,6 +75,46 @@ jobs:
         with: {persist-credentials: false}
       - run: python3 koyun/tools/check_privacy.py
       - run: cargo test --locked -p msime-client-services --lib koyun_
+  panel:
+    name: 翻译面板
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults: {run: {working-directory: koyun/translate, shell: bash}}
+    env:
+      RUSTFLAGS: '-C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - id: sccache
+        continue-on-error: true
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - if: steps.sccache.outcome == 'success'
+        run: sccache --start-server && echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV" || echo "::warning::sccache did not start"
+      - run: npm ci
+      - run: npm run build
+      - name: 核心测试
+        run: cargo test --locked -p koyun-core
+      - name: 编译面板和自检程序
+        run: cargo build --locked --release -p koyun-translate && cargo build --locked --release -p koyun-platform --example selftest
+      - name: 界面测试
+        run: npx playwright-core install chromium-headless-shell && node tests/ui.mjs
+      - name: 真实窗口自检
+        timeout-minutes: 3
+        run: target/release/examples/selftest.exe
+      - name: 全流程
+        timeout-minutes: 5
+        run: node tests/e2e-windows.mjs target/release/KoyunTranslate.exe target/release/examples/selftest.exe
+      - name: 第三方许可
+        run: |
+          python -X utf8 ../../platforms/linux/collect-notices.py cargo "$RUNNER_TEMP/panel-crates.txt" koyun-translate
+          { cat "$RUNNER_TEMP/panel-crates.txt"; for d in react react-dom scheduler @tauri-apps/api; do printf '\n\n==== npm: %s ====\n' "$d"; cat node_modules/$d/LICENSE*; done; printf '\n\n==== Handy (clipboard.rs) ====\n'; cat licenses/Handy-MIT.txt; } > target/release/KoyunTranslate-NOTICES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel
+          if-no-files-found: error
+          path: |
+            koyun/translate/target/release/KoyunTranslate.exe
+            koyun/translate/target/release/KoyunTranslate-NOTICES.txt
   client:
     needs: [rust, assets]
     runs-on: windows-2025
@@ -169,7 +209,7 @@ jobs:
             !platforms/windows/installer/**/*.pdb
             !platforms/windows/installer/**/*.ilk
   package:
-    needs: [client]
+    needs: [client, panel, privacy]
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -177,6 +217,8 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: staged, path: platforms/windows/installer}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: panel, path: platforms/windows/installer/server_exe}
       - name: Check the package needs no Visual C++ runtime
         shell: pwsh
         run: ./platforms/windows/Test-StaticRuntime.ps1 -Path (@("server_exe", "tsf_dll", "app_data") | ForEach-Object { "platforms/windows/installer/$_" })
@@ -209,3 +251,20 @@ jobs:
         run: |
           $version = (Get-Content platforms/windows/version.txt -Raw).Trim()
           ./platforms/windows/installer/tests/install-smoke.ps1 -Installer "dist/KoyunKeyboard_Setup_v$version.exe" -Edition $env:EDITION
+  release:
+    needs: [package]
+    if: startsWith(github.ref, 'refs/tags/windows-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: installer, path: dist}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          version="${GITHUB_REF_NAME#windows-v}"
+          test "${version%%-*}" = "$(tr -d '[:space:]' < platforms/windows/version.txt)"
+          { cat koyun/docs/RELEASE_NOTES.md; printf '\n<!-- msime-build {"run":%s,"source":"%s","channel":"%s"} -->\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$([[ $version == *-beta* ]] && echo beta || echo stable)"; } > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Koyun AI Keyboard $version" --notes-file notes.md $([[ $version == *-* ]] && echo --prerelease)

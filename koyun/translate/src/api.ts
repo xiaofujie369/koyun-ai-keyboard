@@ -1,0 +1,50 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useEffect, useRef } from "react";
+
+export type Route = { provider: string; model: string };
+export type Provider = { id: string; name: string; base_url: string; temperature: number | null; max_tokens: number | null; timeout_secs: number };
+export type InsertMode = "paste" | "type";
+export type AppRule = { exe: string; target_lang: string | null; tone: string | null; insert_mode: InsertMode | null; disabled: boolean };
+export type Term = { source: string; target: string };
+export type RouteName = "translate" | "premium" | "writing" | "asr" | "fallback";
+export type Settings = {
+  schema: number; providers: Provider[]; routes: Record<RouteName, Route>;
+  target_lang: string; reverse_lang: string; tone: string; custom_prompt: string; realtime: boolean; insert_mode: InsertMode;
+  hotkeys: { input: string; reverse: string; voice: string }; theme: string; opacity: number; history_enabled: boolean;
+  app_rules: AppRule[]; glossary: Term[]; panel_position: [number, number] | null;
+};
+export type Boot = { settings: Settings; keys: string[]; languages: [string, string][]; tones: [string, string][]; hotkey_errors: string[]; version: string };
+export type HistoryItem = { id: number; time: number; source: string; translation: string; target_lang: string; app: string; favorite: boolean };
+export type Translation = { text: string; model: string; missing: string[] };
+export type Kind = "translate" | "polish" | "reverse";
+
+export const call = <T = void>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+
+let counter = 0;
+export function translate(req: { kind: Kind; text: string; target_lang: string; tone: string; premium?: boolean }, onText: (t: string) => void) {
+  const id = `t${++counter}`;
+  const channel = new Channel<string>();
+  let live = true;
+  channel.onmessage = (t) => { if (live) onText(t); };
+  const done = invoke<Translation>("translate", { req: { ...req, id }, onText: channel }).finally(() => { live = false; });
+  return { done, cancel: () => { live = false; void call("cancel", { id }); } };
+}
+
+/** 监听后端事件，始终调用最新的处理函数。 */
+export function useEvent<T>(name: string, handler: (payload: T) => void) {
+  const latest = useRef(handler);
+  latest.current = handler;
+  useEffect(() => {
+    const off = listen<T>(name, (e) => latest.current(e.payload));
+    return () => { void off.then((f) => f()); };
+  }, [name]);
+}
+
+export const message = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+
+export function applyTheme(s: Settings) {
+  const dark = s.theme === "dark" || (s.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.style.setProperty("--alpha", `${s.opacity}%`);
+}

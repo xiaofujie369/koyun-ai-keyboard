@@ -1,0 +1,131 @@
+// 在真实 Chromium 里跑构建好的界面，只替换 Tauri 的进程间调用。
+import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { createRequire } from "node:module";
+const require = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url);
+const { chromium } = require("playwright-core");
+const dist = path.resolve(import.meta.dirname, "../dist"); const shots = process.env.SHOTS;
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const server = http.createServer((q, r) => { const f = path.join(dist, new URL(q.url, "http://x").pathname); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { "content-type": types[path.extname(f)] ?? "" }); r.end(b); }); }).listen(0);
+const base = `http://127.0.0.1:${server.address().port}`;
+let failed = 0;
+const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "FAIL", what, ok ? "" : JSON.stringify(got)); if (!ok) failed++; };
+
+const settings = { schema: 1, providers: [{ id: "p1", name: "Sub2API", base_url: "https://sub.example.com/v1", temperature: null, max_tokens: null, timeout_secs: 60 }],
+  routes: { translate: { provider: "p1", model: "fast" }, premium: { provider: "p1", model: "best" }, writing: { provider: "", model: "" }, asr: { provider: "p1", model: "whisper-1" }, fallback: { provider: "", model: "" } },
+  target_lang: "en", reverse_lang: "zh-CN", tone: "natural", custom_prompt: "", realtime: false, insert_mode: "paste", hotkeys: { input: "Ctrl+Alt+Space", reverse: "Ctrl+Alt+T", voice: "Ctrl+Alt+Y" }, theme: "light", opacity: 100, history_enabled: false, app_rules: [], glossary: [], panel_position: null };
+const boot = { settings, keys: ["p1"], languages: [["en", "英语"], ["ja", "日语"], ["zh-CN", "简体中文"]], tones: [["natural", "自然"], ["business", "商务"]], hotkey_errors: [], version: "0.1.0" };
+
+function mock(boot) {
+  const cbs = {}, events = {}; let n = 0;
+  window.calls = []; window.fail = {}; window.delay = 30; window.reply = (t) => `EN(${t})`;
+  window.fire = (name, payload) => (events[name] ?? []).forEach((id) => cbs[id]({ event: name, id, payload }));
+  const cancelled = new Set(); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "input" }, currentWebview: { label: "input", windowLabel: "input" } },
+    transformCallback(f) { const id = ++n; cbs[id] = f; return id; }, unregisterCallback(id) { delete cbs[id]; },
+    async invoke(cmd, a) {
+      if (cmd === "plugin:event|listen") { (events[a.event] ??= []).push(a.handler); return a.handler; }
+      if (cmd.startsWith("plugin:")) { window.calls.push([cmd]); return; }
+      window.calls.push([cmd, JSON.parse(JSON.stringify(a ?? {}))]);
+      if (window.fail[cmd]) throw window.fail[cmd];
+      if (cmd === "bootstrap") return structuredClone(boot);
+      if (cmd === "save_settings") { boot.settings = structuredClone(a.settings); return; }
+      if (cmd === "set_key") { boot.keys.push(a.provider); setTimeout(() => window.fire("settings")); return; }
+      if (cmd === "list_models") return ["fast", "best"];
+      if (cmd === "test_model") return "0.8 秒：Hello";
+      if (cmd === "history") return [];
+      if (cmd === "voice_stop") return "说的话";
+      if (cmd === "insert") return { confirmed: window.confirmed ?? true };
+      if (cmd === "cancel") { cancelled.add(a.id); return; }
+      if (cmd === "translate") {
+        const full = window.reply(a.req.text), id = a.onText.id; let i = 0;
+        for (const part of [full.slice(0, 3), full]) { await wait(window.delay); if (cancelled.has(a.req.id)) throw "已取消"; cbs[id]({ index: i++, message: part }); }
+        await wait(window.delay); if (cancelled.has(a.req.id)) throw "已取消";
+        return { text: full, model: "fast", missing: window.missing ?? [] };
+      }
+    },
+  };
+}
+
+const browser = await chromium.launch();
+async function open(view, over = {}, size = { width: 460, height: 420 }) {
+  const page = await browser.newPage({ viewport: size });
+  page.on("pageerror", (e) => check(false, `${view} 页面报错`, e.message));
+  await page.addInitScript(mock, { ...boot, ...over, settings: { ...settings, ...over.settings } });
+  await page.goto(`${base}/index.html?view=${view}`); await page.waitForSelector(view === "settings" ? "nav" : ".card");
+  const calls = (name) => page.evaluate((n) => window.calls.filter((c) => c[0] === n).map((c) => c[1]), name);
+  const fire = (name, p) => page.evaluate(([n, p]) => window.fire(n, p), [name, p]);
+  const shot = (name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+  return { page, calls, fire, shot, src: page.getByLabel("原文", { exact: true }), out: page.getByLabel("译文", { exact: true }) };
+}
+const target = { app: "WeChat.exe", voice: false, password: false, elevated: false, disabled: false, target_lang: "en", tone: "natural" };
+
+async function inputFlow() {
+  const t = await open("input"); await t.fire("open", target);
+  await t.src.fill("你好，今天可以发货吗？"); await t.src.press("Enter"); await t.src.pressSequentially("谢谢");
+  check((await t.src.inputValue()).includes("\n"), "Enter 只换行"); check((await t.calls("translate")).length === 0, "没按翻译前不发送文字");
+  await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor();
+  check((await t.out.inputValue()).startsWith("EN(你好"), "显示译文"); check((await t.calls("insert")).length === 0, "翻译完不自动填入"); await t.shot("input");
+  await t.src.press("End"); await t.src.pressSequentially("！");
+  check(await t.page.getByRole("button", { name: "填入" }).count() === 0, "原文改过后旧译文不能填入"); await t.shot("stale");
+  await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor();
+  await t.out.fill("My own words"); await t.src.press("Control+Enter"); await t.page.waitForFunction(() => window.calls.some((c) => c[0] === "insert"));
+  const [i] = await t.calls("insert"); check(i.text === "My own words" && i.targetLang === "en", "填入用户改过的译文，只含译文", i);
+  await t.page.waitForFunction(() => document.querySelector(".source").value === ""); check(true, "填入后清空");
+  await t.page.close();
+}
+async function composition() {
+  const t = await open("input", { settings: { realtime: true } }); await t.fire("open", target); await t.src.focus();
+  const cdp = await t.page.context().newCDPSession(t.page);
+  await cdp.send("Input.imeSetComposition", { text: "ni hao", selectionStart: 6, selectionEnd: 6 }); await t.page.waitForTimeout(800);
+  check((await t.calls("translate")).length === 0, "选词期间不翻译");
+  await t.page.evaluate(() => { const el = document.querySelector(".source"); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, isComposing: true, bubbles: true })); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true })); });
+  check((await t.calls("translate")).length === 0 && (await t.calls("hide")).length === 0, "选词时的 Enter 和 Esc 归输入法");
+  await cdp.send("Input.insertText", { text: "你好" }); await t.page.waitForFunction(() => window.calls.some((c) => c[0] === "translate"), null, { timeout: 3000 });
+  await t.page.waitForTimeout(900); const c = await t.calls("translate"); check(c.length === 1 && c[0].req.text === "你好", "上屏后边写边译一次", c); await t.page.close();
+}
+async function races() {
+  const t = await open("input"); await t.fire("open", target); await t.page.evaluate(() => { window.delay = 150; });
+  await t.src.fill("第一"); await t.src.press("Control+Enter"); await t.page.waitForTimeout(200); await t.src.fill("第二"); await t.src.press("Control+Enter");
+  await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.page.waitForTimeout(300); check(await t.out.inputValue() === "EN(第二)", "迟到的旧结果不覆盖新译文", await t.out.inputValue());
+  await t.src.fill("第三"); await t.src.press("Control+Enter"); await t.page.waitForTimeout(200); await t.src.press("Escape"); await t.page.waitForTimeout(400);
+  check(await t.out.inputValue() === "" && (await t.calls("hide")).length === 0, "Esc 先停止翻译"); await t.src.press("Escape"); check((await t.calls("hide")).length === 1, "再按 Esc 关闭");
+  await t.page.evaluate(() => { window.delay = 10; window.fail.translate = "API Key 无效或没有权限（401）"; }); await t.src.press("Control+Enter"); await t.page.getByRole("alert").waitFor();
+  check((await t.page.getByRole("alert").innerText()).includes("401") && await t.src.inputValue() === "第三", "出错时说明原因并保留原文"); await t.shot("error"); await t.page.close();
+}
+async function refusal() {
+  const t = await open("input"); await t.fire("open", { ...target, password: true }); await t.src.fill("密码"); await t.src.press("Control+Enter");
+  check((await t.calls("translate")).length === 0 && await t.page.getByRole("button", { name: "翻译", exact: true }).isDisabled(), "密码框不翻译");
+  await t.fire("open", target); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor();
+  await t.page.evaluate(() => { window.fail.insert = "原来的窗口已经关闭"; }); await t.src.press("Control+Enter"); await t.page.getByRole("alert").waitFor();
+  check(await t.out.inputValue() === "EN(密码)", "填入失败保留译文");
+  await t.page.evaluate(() => { window.fail = {}; window.confirmed = false; }); await t.src.press("Control+Enter"); await t.page.getByText("没看到对方程序读取").waitFor(); check(await t.out.inputValue() !== "", "未确认时保留译文并提示");
+  await t.page.close();
+}
+async function voice() {
+  const t = await open("input"); await t.fire("open", { ...target, voice: true }); await t.page.getByRole("button", { name: "说完了" }).waitFor(); await t.shot("voice");
+  await t.fire("open", { ...target, voice: true }); await t.page.getByRole("button", { name: "填入" }).waitFor();
+  check(await t.src.inputValue() === "说的话" && await t.out.inputValue() === "EN(说的话)" && (await t.calls("insert")).length === 0, "语音识别后自动翻译，不自动填入"); await t.page.close();
+}
+async function reverse() {
+  const t = await open("reverse"); await t.fire("open", { text: "Can you ship today?", auto: true, lang: "zh-CN" }); await t.page.getByRole("button", { name: "复制译文" }).waitFor();
+  const [c] = await t.calls("translate"); check(c.req.kind === "reverse" && c.req.target_lang === "zh-CN", "选中文字自动译回中文", c); await t.shot("reverse");
+  await t.fire("open", { text: "clipboard secret", auto: false, lang: "zh-CN" }); await t.page.waitForTimeout(200); check((await t.calls("translate")).length === 1, "剪贴板内容要用户确认才发送"); await t.page.close();
+}
+async function settingsFlow() {
+  const t = await open("settings", { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } }, keys: [] }, { width: 860, height: 640 });
+  await t.page.getByRole("button", { name: "添加 Sub2API" }).click(); await t.page.getByLabel("服务地址").fill("https://sub.example.com"); await t.page.getByLabel(/API Key/).fill("k-secret");
+  await t.page.getByRole("button", { name: "保存 Key" }).click(); await t.page.getByText("API Key 已保存").waitFor();
+  const saves = await t.calls("save_settings"); check(saves.length === 1 && !JSON.stringify(saves).includes("k-secret"), "Key 不进设置文件"); check(await t.page.getByLabel(/API Key/).inputValue() === "", "保存后清掉输入框里的 Key");
+  await t.page.getByRole("button", { name: "测试连接并读取模型" }).click(); await t.page.getByText("有 2 个模型").waitFor();
+  check(await t.page.getByLabel("翻译用的服务").inputValue() !== "", "第一个服务自动用于翻译"); await t.page.getByLabel("翻译模型", { exact: true }).fill("fast"); await t.page.getByRole("button", { name: "测试翻译模型" }).click(); await t.page.getByText("0.8 秒").waitFor(); check(true, "测试模型"); await t.shot("settings-ai");
+  await t.page.getByRole("button", { name: "快捷键" }).click(); const h = t.page.getByLabel("翻译输入快捷键"); await h.press("A"); check(await h.inputValue() === "Ctrl+Alt+Space", "单个字母不能当全局快捷键"); await h.press("Control+Shift+KeyK"); check(await h.inputValue() === "Ctrl+Shift+K", "录入快捷键", await h.inputValue());
+  await t.page.getByRole("button", { name: "词典" }).click(); await t.page.getByRole("button", { name: "添加词条" }).click(); await t.page.getByLabel("原词").fill("科云"); await t.page.getByLabel("译法").fill("Koyun"); await t.page.getByRole("button", { name: "保存", exact: true }).click(); await t.page.getByText("已保存", { exact: true }).waitFor();
+  const last = (await t.calls("save_settings")).at(-1).settings; check(last.glossary[0].target === "Koyun" && last.hotkeys.input === "Ctrl+Shift+K", "保存词典和快捷键");
+  for (const n of ["常规", "应用规则", "隐私与历史", "关于"]) { await t.page.getByRole("button", { name: n }).click(); await t.shot(`settings-${n}`); }
+  await t.page.getByRole("button", { name: "隐私与历史" }).click(); await t.page.getByRole("button", { name: "清除全部数据" }).click(); check((await t.calls("clear_all_data")).length === 0, "清除数据要二次确认"); await t.page.close();
+}
+async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
+
+await Promise.all([inputFlow, composition, races, refusal, voice, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

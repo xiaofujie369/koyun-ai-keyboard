@@ -1,0 +1,60 @@
+// 真 Windows 上的全流程：真实面板程序、真实 WebView2、真实全局快捷键、真实 Edit 窗口；AI 服务是本机的 HTTP 服务。
+// 用法：node tests/e2e-windows.mjs KoyunTranslate.exe selftest.exe
+import http from "node:http"; import { spawn, execFileSync } from "node:child_process"; import path from "node:path"; import fs from "node:fs";
+import { chromium } from "playwright-core";
+const [app, helper] = process.argv.slice(2).map((p) => path.resolve(p));
+const data = path.join(process.env.APPDATA, "Koyun", "Translate");
+let failed = 0; const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "FAIL", what, ok ? "" : JSON.stringify(got)); if (!ok) failed++; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, what, ms = 15000) => { const end = Date.now() + ms; for (;;) { try { const v = await f(); if (v) return v; } catch {} if (Date.now() > end) throw new Error(`等不到：${what}`); await wait(100); } };
+const act = (what) => execFileSync(helper, ["--do", what], { encoding: "utf8" }).trimEnd();
+
+const seen = [];
+const server = http.createServer((q, r) => {
+  let b = ""; q.on("data", (c) => (b += c)); q.on("end", async () => {
+    seen.push({ url: q.url, auth: q.headers.authorization, body: b });
+    if (q.headers.authorization !== "Bearer k-e2e-secret") { r.writeHead(401, { "content-type": "application/json" }); return r.end("{}"); }
+    if (q.url === "/v1/models") { r.writeHead(200, { "content-type": "application/json" }); return r.end(JSON.stringify({ data: [{ id: "fast" }] })); }
+    const { messages } = JSON.parse(b); const user = messages.at(-1).content;
+    const token = /⟦K0⟧/.exec(user)?.[0] ?? "";
+    const reply = messages[0].content.includes("into Simplified Chinese") ? "你今天能发货吗？" : `Hello 👋, it ships today.\nSee ${token} — thanks!`;
+    r.writeHead(200, { "content-type": "text/event-stream" });
+    for (const part of reply.match(/[\s\S]{1,7}/gu)) { r.write(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await wait(15); }
+    r.end("data: [DONE]\n\n");
+  });
+}).listen(0, "127.0.0.1");
+await new Promise((r) => server.once("listening", r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const target = spawn(helper, ["--target", "edit"], { stdio: "inherit" });
+const panel = spawn(app, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" }, stdio: "inherit" });
+let exited = null; panel.on("exit", (c) => (exited = c));
+let browser;
+try {
+  browser = await until(() => { if (exited !== null) throw new Error("退出"); return chromium.connectOverCDP("http://127.0.0.1:9333"); }, "面板启动", 40000);
+  const page = (view) => until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(`view=${view}`)), `${view} 窗口`);
+  const s = await page("settings"); check(true, "首次启动打开设置");
+  await s.getByRole("button", { name: "AI 服务" }).click(); await s.getByRole("button", { name: "添加 Sub2API" }).click();
+  await s.getByLabel("服务地址").fill(base); await s.getByLabel(/API Key/).fill("k-e2e-secret"); await s.getByRole("button", { name: "保存 Key" }).click(); await s.getByText("API Key 已保存").waitFor();
+  await s.getByRole("button", { name: "测试连接并读取模型" }).click(); await s.getByText("有 1 个模型").waitFor(); check(true, "真实请求读取模型列表");
+  await s.getByLabel("翻译模型", { exact: true }).fill("fast"); await s.getByRole("button", { name: "隐私与历史" }).click(); await s.getByLabel(/保存翻译历史/).check(); await s.getByRole("button", { name: "保存", exact: true }).click(); await s.getByText("已保存", { exact: true }).waitFor();
+  check(!fs.readdirSync(data).some((f) => fs.readFileSync(path.join(data, f), "utf8").includes("k-e2e-secret")), "磁盘上的设置里没有 Key");
+  await s.getByRole("button", { name: "快捷键" }).click(); check(await s.getByRole("alert").count() === 0, "快捷键注册成功", await s.getByRole("alert").allInnerTexts());
+
+  act("clipboard-set"); act("hotkey-input");
+  const p = await page("input"); await until(() => p.getByText("填入 selftest").isVisible(), "快捷键呼出面板并认出目标程序"); check(true, "全局快捷键呼出面板并认出目标程序");
+  check(act("focused") === "false", "面板拿到焦点");
+  await p.getByLabel("原文", { exact: true }).fill("你好，今天发货。\n看 https://example.com/订单?id=7 谢谢！"); await p.keyboard.press("Control+Enter");
+  await p.getByRole("button", { name: "填入" }).waitFor(); check(act("read") === "", "确认前目标窗口没有任何内容", act("read"));
+  await p.keyboard.press("Control+Enter");
+  const want = "Hello 👋, it ships today.\nSee https://example.com/订单?id=7 — thanks!";
+  const got = await until(() => act("read"), "译文填入").catch(() => ""); check(got === want, "只有译文填进目标窗口，网址原样保留", got);
+  check(act("focused") === "true", "焦点回到目标窗口"); await wait(800); check(act("clipboard-get") === "原来的剪贴板", "剪贴板恢复", act("clipboard-get"));
+  check(seen.some((x) => x.url === "/v1/chat/completions" && x.body.includes("⟦K0⟧") && !x.body.includes("example.com/订单?id=7 谢谢")), "发给 AI 的原文里网址已换成占位符");
+  await s.getByRole("button", { name: "隐私与历史" }).click(); await s.getByText("Hello 👋").waitFor(); check(true, "历史记录");
+  spawn(app, []); await wait(1500); check(exited === null, "重复启动不会开第二个");
+  await s.getByRole("button", { name: "清除全部数据" }).click(); await s.getByRole("button", { name: "确定，全部删除" }).click(); await s.getByText("已全部清除").waitFor();
+  check(!fs.existsSync(path.join(data, "history.json")) && !execFileSync("cmdkey", ["/list"], { encoding: "utf8" }).includes("KoyunTranslate"), "清除数据后历史和 Key 都不在了");
+} catch (e) { check(false, "流程中断", e.message); }
+finally { await browser?.close().catch(() => {}); panel.kill(); target.kill(); server.close(); }
+console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

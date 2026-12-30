@@ -1,0 +1,203 @@
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { applyTheme, call, message, useEvent, type AppRule, type Boot, type HistoryItem, type Provider, type RouteName, type Settings } from "./api";
+
+const TABS = ["常规", "AI 服务", "应用规则", "词典", "快捷键", "隐私与历史", "关于"] as const;
+type Tab = (typeof TABS)[number];
+const PRESETS = [["Sub2API", ""], ["OpenAI", "https://api.openai.com/v1"], ["其他兼容服务", ""]] as const;
+const ROUTES: [RouteName, string, string][] = [
+  ["translate", "翻译", "必填。选速度快的模型。"],
+  ["premium", "高质量重译", "可选。设置后面板会多出“高质量重译”。"],
+  ["writing", "润色", "可选。不设置就用翻译模型。"],
+  ["asr", "语音识别", "用语音输入时需要，例如 whisper-1。"],
+  ["fallback", "备用", "可选。主模型在出字前失败时改用它，文字也会发给它。"],
+];
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return <label className="row"><span><b>{label}</b>{hint && <small>{hint}</small>}</span>{children}</label>;
+}
+function Check({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return <Row label={label} hint={hint}><input type="checkbox" role="switch" checked={value} onChange={(e) => onChange(e.target.checked)} /></Row>;
+}
+function Pick({ value, options, onChange, label, empty }: { value: string; options: [string, string][]; onChange: (v: string) => void; label?: string; empty?: string }) {
+  return <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>{empty !== undefined && <option value="">{empty}</option>}{options.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>;
+}
+
+function Hotkey({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Tab") return;
+    e.preventDefault();
+    if (e.key === "Backspace" || e.key === "Delete") return onChange("");
+    const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+    const m = /^(?:Key([A-Z])|Digit(\d)|(F\d{1,2})|(Space))$/.exec(e.code);
+    const k = m && (m[1] ?? m[2] ?? m[3] ?? m[4]);
+    if (k && (mods.some((x) => x !== "Shift") || /^F\d/.test(k))) onChange([...mods, k].join("+"));
+  };
+  return <input className="hotkey" aria-label={label} readOnly value={value} placeholder="未设置" onKeyDown={onKey} />;
+}
+
+function ProviderCard({ p, hasKey, change, remove, ensureSaved, models, setModels }: { p: Provider; hasKey: boolean; change: (p: Provider) => void; remove: () => void; ensureSaved: () => Promise<void>; models: string[]; setModels: (m: string[]) => void }) {
+  const [key, setKey] = useState("");
+  const [state, setState] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (f: () => Promise<string>) => {
+    setBusy(true); setState(null);
+    try { setState({ text: await f() }); } catch (e) { setState({ text: message(e), bad: true }); } finally { setBusy(false); }
+  };
+  const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
+  return (
+    <fieldset disabled={busy}>
+      <legend>{p.name || "未命名服务"}</legend>
+      <Row label="名称"><input value={p.name} onChange={(e) => change({ ...p, name: e.target.value })} /></Row>
+      <Row label="服务地址" hint="例如 https://你的域名/v1。公网地址必须是 https。"><input spellCheck={false} value={p.base_url} placeholder="https://" onChange={(e) => change({ ...p, base_url: e.target.value })} /></Row>
+      <Row label="API Key" hint={hasKey ? "已保存在 Windows 凭据管理器。改服务地址后需要重新填写。" : "保存在 Windows 凭据管理器，不写进设置文件。"}>
+        <span className="inline"><input type="password" autoComplete="off" value={key} placeholder={hasKey ? "已保存，填写即替换" : ""} onChange={(e) => setKey(e.target.value)} />
+          <button disabled={!key} onClick={() => void act(async () => { await ensureSaved(); await call("set_key", { provider: p.id, key }); setKey(""); return "API Key 已保存"; })}>保存 Key</button></span></Row>
+      <details><summary>高级</summary>
+        <Row label="温度" hint="留空由服务决定。部分推理模型不支持。"><input inputMode="decimal" defaultValue={p.temperature ?? ""} onChange={(e) => change({ ...p, temperature: num(e.target.value) })} /></Row>
+        <Row label="最大 tokens" hint="留空不限制。"><input inputMode="numeric" defaultValue={p.max_tokens ?? ""} onChange={(e) => { const n = num(e.target.value); change({ ...p, max_tokens: n && Math.round(n) }); }} /></Row>
+        <Row label="超时（秒）"><input inputMode="numeric" defaultValue={p.timeout_secs} onChange={(e) => change({ ...p, timeout_secs: Math.round(num(e.target.value) ?? 60) })} /></Row>
+      </details>
+      <div className="actions">
+        <button disabled={!hasKey} onClick={() => void act(async () => { await ensureSaved(); const m = await call<string[]>("list_models", { provider: p.id }); setModels(m); return m.length ? `连接正常，有 ${m.length} 个模型` : "连接正常，但服务没有列出模型，请手动填写模型名"; })}>测试连接并读取模型</button>
+        {hasKey && <button onClick={() => void act(async () => { await call("delete_key", { provider: p.id }); return "API Key 已删除"; })}>删除 Key</button>}
+        <button className="danger" onClick={remove}>删除服务</button>
+      </div>
+      {state && <p className={`notice ${state.bad ? "bad" : ""}`} role={state.bad ? "alert" : "status"}>{state.text}</p>}
+      <datalist id={`models-${p.id}`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
+    </fieldset>
+  );
+}
+
+export function SettingsView({ boot }: { boot: Boot }) {
+  const [tab, setTab] = useState<Tab>(boot.settings.providers.length ? "常规" : "AI 服务");
+  const [d, setDraft] = useState<Settings>(boot.settings);
+  const [saved, setSaved] = useState(JSON.stringify(boot.settings));
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [models, setModels] = useState<Record<string, string[]>>({});
+  const [tests, setTests] = useState<Record<string, string>>({});
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [find, setFind] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const dirty = JSON.stringify(d) !== saved;
+
+  // 后端改过设置（例如统一了服务地址）时跟上；没保存的修改不丢。
+  useEffect(() => { if (!dirty) setDraft(boot.settings); setSaved(JSON.stringify(boot.settings)); /* eslint-disable-next-line */ }, [boot]);
+  useEffect(() => { applyTheme(d); }, [d.theme, d.opacity]);
+  const loadHistory = () => void call<HistoryItem[]>("history").then(setHistory);
+  useEffect(() => { if (tab === "隐私与历史") loadHistory(); }, [tab]);
+  useEvent("history", loadHistory);
+
+  const set = (p: Partial<Settings>) => { setDraft((o) => ({ ...o, ...p })); setNote(null); };
+  const save = async () => {
+    try {
+      await call("save_settings", { settings: d });
+      const b = await call<Boot>("bootstrap");
+      setSaved(JSON.stringify(b.settings)); setDraft(b.settings);
+      setNote(b.hotkey_errors.length ? { text: `已保存，但${b.hotkey_errors.join("；")}`, bad: true } : { text: "已保存" });
+    } catch (e) { setNote({ text: message(e), bad: true }); throw e; }
+  };
+  const ensureSaved = async () => { if (dirty) await save(); };
+  const attempt = async (f: () => Promise<string | void>) => { try { const t = await f(); if (t) setNote({ text: t }); } catch (e) { setNote({ text: message(e), bad: true }); } };
+  const rule = (i: number, p: Partial<AppRule>) => set({ app_rules: d.app_rules.map((r, n) => (n === i ? { ...r, ...p } : r)) });
+  const shown = history.filter((h) => !find || (h.source + h.translation).toLowerCase().includes(find.toLowerCase()));
+
+  return (
+    <div className="settings">
+      <nav aria-label="设置分类">{TABS.map((t) => <button key={t} aria-current={t === tab ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      <main>
+        <h1>{tab}</h1>
+        {tab === "常规" && <>
+          <Row label="默认译成"><Pick value={d.target_lang} options={boot.languages} onChange={(v) => set({ target_lang: v })} /></Row>
+          <Row label="看懂外语时译成"><Pick value={d.reverse_lang} options={boot.languages} onChange={(v) => set({ reverse_lang: v })} /></Row>
+          <Row label="默认语气"><Pick value={d.tone} options={boot.tones} onChange={(v) => set({ tone: v })} /></Row>
+          <Row label="自己的要求" hint="例如：用英式拼写；称呼客户为 Mr./Ms."><textarea rows={3} maxLength={2000} value={d.custom_prompt} onChange={(e) => set({ custom_prompt: e.target.value })} /></Row>
+          <Check label="边写边译" hint="停止输入 0.6 秒后自动翻译。每次停顿都会把文字发给 AI 服务，更费额度。" value={d.realtime} onChange={(v) => set({ realtime: v })} />
+          <Row label="填入方式" hint="粘贴最稳。个别程序粘贴无效时改用逐字输入。"><Pick value={d.insert_mode} options={[["paste", "粘贴"], ["type", "逐字输入"]]} onChange={(v) => set({ insert_mode: v as Settings["insert_mode"] })} /></Row>
+          <Row label="外观"><Pick value={d.theme} options={[["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]]} onChange={(v) => set({ theme: v })} /></Row>
+          <Row label="面板不透明度" hint={`${d.opacity}%`}><input type="range" min={40} max={100} value={d.opacity} onChange={(e) => set({ opacity: Number(e.target.value) })} /></Row>
+          {d.panel_position && <Row label="面板位置" hint="你拖动过面板，现在固定在那里。"><button onClick={() => set({ panel_position: null })}>恢复为跟随光标</button></Row>}
+        </>}
+        {tab === "AI 服务" && <>
+          <p className="lead">你翻译的文字只发给这里填写的服务。</p>
+          {d.providers.map((p, i) => <ProviderCard key={p.id} p={p} hasKey={boot.keys.includes(p.id)} models={models[p.id] ?? []} setModels={(m) => setModels((o) => ({ ...o, [p.id]: m }))} ensureSaved={ensureSaved}
+            change={(n) => set({ providers: d.providers.map((x, k) => (k === i ? n : x)) })} remove={() => set({ providers: d.providers.filter((_, k) => k !== i) })} />)}
+          <div className="actions">{PRESETS.map(([name, url]) => <button key={name} onClick={() => {
+            const id = crypto.randomUUID();
+            const routes = d.providers.length ? d.routes : { ...d.routes, translate: { provider: id, model: d.routes.translate.model } };
+            set({ routes, providers: [...d.providers, { id, name: name === "其他兼容服务" ? "" : name, base_url: url, temperature: null, max_tokens: null, timeout_secs: 60 }] });
+          }}>添加{name === "其他兼容服务" ? name : ` ${name}`}</button>)}</div>
+          {d.providers.length > 0 && <><h2>模型</h2>
+            {ROUTES.map(([r, label, hint]) => {
+              const v = d.routes[r];
+              const upd = (p: Partial<typeof v>) => set({ routes: { ...d.routes, [r]: { ...v, ...p } } });
+              return <div className="row" key={r}><span><b>{label}</b><small>{hint}</small>{tests[r] && <small role="status">{tests[r]}</small>}</span><span className="inline">
+                <Pick label={`${label}用的服务`} value={v.provider} empty="不使用" options={d.providers.map((p) => [p.id, p.name || "未命名"])} onChange={(x) => upd({ provider: x })} />
+                <input aria-label={`${label}模型`} spellCheck={false} placeholder="模型名" list={`models-${v.provider}`} value={v.model} onChange={(e) => upd({ model: e.target.value })} />
+                {r !== "asr" && <button aria-label={`测试${label}模型`} disabled={!v.provider || !v.model || !boot.keys.includes(v.provider)} onClick={() => {
+                  setTests((t) => ({ ...t, [r]: "测试中…" }));
+                  void ensureSaved().then(() => call<string>("test_model", { provider: v.provider, model: v.model })).then((x) => setTests((t) => ({ ...t, [r]: x })), (e) => setTests((t) => ({ ...t, [r]: message(e) })));
+                }}>测试</button>}</span></div>;
+            })}</>}
+        </>}
+        {tab === "应用规则" && <>
+          <p className="lead">按程序指定语言和语气。程序名是任务管理器“详细信息”里的名字，例如 WeChat.exe。</p>
+          {d.app_rules.map((r, i) => <div className="rule-row" key={i}>
+            <input aria-label="程序名" placeholder="WeChat.exe" value={r.exe} onChange={(e) => rule(i, { exe: e.target.value })} />
+            <Pick label="语言" empty="默认语言" value={r.target_lang ?? ""} options={boot.languages} onChange={(v) => rule(i, { target_lang: v || null })} />
+            <Pick label="语气" empty="默认语气" value={r.tone ?? ""} options={boot.tones} onChange={(v) => rule(i, { tone: v || null })} />
+            <Pick label="填入方式" empty="默认填入" value={r.insert_mode ?? ""} options={[["paste", "粘贴"], ["type", "逐字输入"]]} onChange={(v) => rule(i, { insert_mode: (v || null) as AppRule["insert_mode"] })} />
+            <label><input type="checkbox" checked={r.disabled} onChange={(e) => rule(i, { disabled: e.target.checked })} /> 停用</label>
+            <button aria-label={`删除规则 ${r.exe}`} onClick={() => set({ app_rules: d.app_rules.filter((_, k) => k !== i) })}>删除</button></div>)}
+          <div className="actions"><button onClick={() => set({ app_rules: [...d.app_rules, { exe: "", target_lang: null, tone: null, insert_mode: null, disabled: false }] })}>添加规则</button></div>
+        </>}
+        {tab === "词典" && <>
+          <p className="lead">人名、品牌、产品名固定译法。译法留空表示保持原样。</p>
+          {d.glossary.map((t, i) => <div className="rule-row" key={i}>
+            <input aria-label="原词" placeholder="原词" value={t.source} onChange={(e) => set({ glossary: d.glossary.map((x, k) => (k === i ? { ...x, source: e.target.value } : x)) })} />
+            <input aria-label="译法" placeholder="保持原样" value={t.target} onChange={(e) => set({ glossary: d.glossary.map((x, k) => (k === i ? { ...x, target: e.target.value } : x)) })} />
+            <button aria-label={`删除词条 ${t.source}`} onClick={() => set({ glossary: d.glossary.filter((_, k) => k !== i) })}>删除</button></div>)}
+          <div className="actions">
+            <button onClick={() => set({ glossary: [...d.glossary, { source: "", target: "" }] })}>添加词条</button>
+            <button onClick={() => void attempt(async () => {
+              const got = await call<Settings["glossary"]>("glossary_import");
+              if (!got.length) return;
+              const all = new Map(d.glossary.map((t) => [t.source, t]));
+              got.forEach((t) => all.set(t.source, t));
+              set({ glossary: [...all.values()] });
+              return `读入 ${got.length} 条，保存后生效`;
+            })}>导入 CSV</button>
+            <button disabled={!d.glossary.length} onClick={() => void attempt(async () => { await ensureSaved(); return (await call<boolean>("glossary_export")) ? "已导出" : undefined; })}>导出 CSV</button></div>
+        </>}
+        {tab === "快捷键" && <>
+          <p className="lead">点一下输入框再按组合键，按退格清除。</p>
+          <Row label="翻译输入"><Hotkey label="翻译输入快捷键" value={d.hotkeys.input} onChange={(v) => set({ hotkeys: { ...d.hotkeys, input: v } })} /></Row>
+          <Row label="看懂外语" hint="先选中文字再按"><Hotkey label="看懂外语快捷键" value={d.hotkeys.reverse} onChange={(v) => set({ hotkeys: { ...d.hotkeys, reverse: v } })} /></Row>
+          <Row label="语音输入" hint="按一下开始，再按一下结束"><Hotkey label="语音输入快捷键" value={d.hotkeys.voice} onChange={(v) => set({ hotkeys: { ...d.hotkeys, voice: v } })} /></Row>
+          {boot.hotkey_errors.map((e) => <p className="notice bad" role="alert" key={e}>{e}</p>)}
+          <h2>面板里</h2><p className="lead">Ctrl+Enter：翻译，再按一次填入。Enter：换行。Esc：停止或关闭。</p>
+        </>}
+        {tab === "隐私与历史" && <>
+          <Check label="保存翻译历史" hint="只存在这台电脑上。默认关闭。" value={d.history_enabled} onChange={(v) => set({ history_enabled: v })} />
+          <div className="actions"><input aria-label="搜索历史" placeholder="搜索" value={find} onChange={(e) => setFind(e.target.value)} />
+            <button disabled={!history.length} onClick={() => void attempt(async () => ((await call<boolean>("history_export")) ? "已导出" : undefined))}>导出 CSV</button>
+            <button disabled={!history.some((h) => !h.favorite)} onClick={() => void attempt(async () => { await call("history_clear"); loadHistory(); return "已清空，收藏保留"; })}>清空历史</button></div>
+          {shown.slice(0, 200).map((h) => <article key={h.id}><div><p>{h.source}</p><p>{h.translation}</p><small>{new Date(h.time).toLocaleString("zh-CN")} · {h.app}</small></div>
+            <button aria-pressed={h.favorite} aria-label="收藏" onClick={() => void attempt(async () => { await call("history_favorite", { id: h.id, favorite: !h.favorite }); loadHistory(); })}>{h.favorite ? "★" : "☆"}</button>
+            <button onClick={() => void attempt(async () => { await call("copy", { text: h.translation }); return "译文已复制"; })}>复制</button>
+            <button onClick={() => void attempt(async () => { await call("history_delete", { id: h.id }); loadHistory(); })}>删除</button></article>)}
+          {!history.length && <p className="lead">没有历史。</p>}
+          <h2>清除本机数据</h2><p className="lead">删除翻译面板的设置、API Key、词典、收藏和历史。输入法的词库不受影响。</p>
+          {confirmClear ? <div className="actions"><button className="danger" onClick={() => void attempt(async () => { await call("clear_all_data"); setConfirmClear(false); const b = await call<Boot>("bootstrap"); setDraft(b.settings); setSaved(JSON.stringify(b.settings)); loadHistory(); return "已全部清除"; })}>确定，全部删除</button><button onClick={() => setConfirmClear(false)}>不删</button></div>
+            : <div className="actions"><button className="danger" onClick={() => setConfirmClear(true)}>清除全部数据</button></div>}
+        </>}
+        {tab === "关于" && <>
+          <p>Koyun 翻译面板 {boot.version}</p>
+          <p className="lead">开源软件，GPL-3.0。没有账号、统计和 Koyun 服务器。源码与问题反馈：github.com/xiaofujie369/koyun-ai-keyboard</p>
+          <p className="lead">剪贴板回执粘贴移植自 Handy（MIT，© 2025 CJ Pais）。输入法部分基于水杉输入法（GPL-3.0）。</p>
+        </>}
+      </main>
+      <div className="savebar">{note && <span className={note.bad ? "bad" : ""} role={note.bad ? "alert" : "status"}>{note.text}</span>}<span className="space" />
+        {dirty && <><button onClick={() => { setDraft(JSON.parse(saved) as Settings); setNote(null); }}>放弃修改</button><button className="primary" onClick={() => void save().catch(() => {})}>保存</button></>}</div>
+    </div>
+  );
+}
