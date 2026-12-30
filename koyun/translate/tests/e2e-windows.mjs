@@ -37,6 +37,25 @@ const scene = async (name) => {
 const target = spawn(helper, ["--target", "edit"], { stdio: "inherit" });
 const start = () => { const p = spawn(app, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" }, stdio: "inherit" }); p.on("exit", (c) => { if (p === panel) exited = c; }); return p; };
 let exited = null, panel = start();
+/** 真的 Edge：普通输入框、富文本框（网页聊天软件用的那种）、密码框，以及选中外语看中文。 */
+async function web(page, p) {
+  const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=80,60", "--window-size=900,640"] });
+  try {
+    const w = await edge.newPage(); await w.goto("about:blank");
+    await w.setContent(`<title>KoyunWebTest</title><p id=t>Can you ship it today?</p><textarea id=a rows=5 cols=50></textarea><div id=b contenteditable style="border:1px solid;min-height:80px;white-space:pre-wrap"></div><input id=c type=password><script>window.enters=0;addEventListener("keydown",e=>{if(e.key==="Enter")enters++},true)</script>`);
+    const want = "Hello 👋, it ships today.\nSee https://example.com/订单?id=7 — thanks!";
+    for (const [id, what, read] of [["#a", "普通输入框", (e) => e.value], ["#b", "富文本框", (e) => e.innerText]]) {
+      await w.click(id); act("web-input"); await until(() => p.getByText("填入 msedge").isVisible(), "认出 Edge");
+      await p.getByLabel("原文", { exact: true }).fill("你好，今天发货。看 https://example.com/订单?id=7 谢谢！"); await p.keyboard.press("Control+Enter"); await p.getByRole("button", { name: "填入" }).waitFor(); await p.keyboard.press("Control+Enter");
+      const get = async () => (await w.locator(id).evaluate(read)).replace(/\r/g, "").replace(/\n+/g, "\n").trim();
+      await until(get, "填进网页").catch(() => {}); await wait(300); check(await get() === want, `Edge ${what}：译文填入`, await get()); check(act("web-focused") === "true", `Edge ${what}：焦点回到网页`);
+    }
+    check(await w.evaluate(() => enters) === 0, "Edge：没有按过 Enter，不会误发送");
+    await w.click("#c"); act("web-input"); await wait(1500); await p.keyboard.press("Control+Enter"); await wait(500); check(await w.locator("#c").inputValue() === "", "Edge 密码框：什么都没填"); check(await p.getByText(/密码/).isVisible(), "Edge 密码框：说明原因");
+    await w.click("#a"); await w.evaluate(() => getSelection().selectAllChildren(t)); act("web-reverse"); const r = await page("reverse"); await r.getByText("你今天能发货吗？").waitFor({ timeout: 10000 }); check(true, "Edge：选中英文，按快捷键看到中文");
+  } catch (e) { check(false, "Edge 测试中断", e.message); await scene("edge"); }
+  finally { await edge.close(); }
+}
 let browser;
 try {
   const attach = (ms) => until(() => chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 5000 }), "面板启动", ms);
@@ -72,6 +91,7 @@ try {
   act("hotkey-input"); await wait(1000); check(act("focused") === "true", "暂停后快捷键不再呼出面板");
   await s.getByLabel("暂停翻译快捷键").uncheck(); await s.getByRole("button", { name: "保存" }).click(); await wait(800);
   act("hotkey-input"); await until(() => act("focused") === "false", "恢复快捷键"); check(true, "取消暂停后快捷键恢复");
+  await web(page, p);
   spawn(app, []); await wait(1500); check(exited === null, "重复启动不会开第二个");
   await s.getByRole("button", { name: "清除全部数据" }).click(); await s.getByRole("button", { name: "确定，全部删除" }).click(); await s.getByText("已全部清除").waitFor();
   check(!fs.existsSync(path.join(data, "history.json")) && !execFileSync("cmdkey", ["/list"], { encoding: "utf8" }).includes("KoyunTranslate"), "清除数据后历史和 Key 都不在了");

@@ -52,21 +52,59 @@ mod imp {
         }
     }
 
+    fn chord(k: VIRTUAL_KEY) {
+        press(VK_CONTROL, false);
+        press(VK_MENU, false);
+        tap(k);
+        press(VK_MENU, true);
+        press(VK_CONTROL, true);
+    }
+
+    fn focus(h: HWND) {
+        for _ in 0..60 {
+            if unsafe { GetForegroundWindow() } == h { break; }
+            tap(VK_MENU);
+            unsafe { let _ = SetForegroundWindow(h); }
+            sleep(Duration::from_millis(50));
+        }
+        sleep(Duration::from_millis(200));
+    }
+
+    /// 标题里带 KoyunWebTest 的浏览器窗口。
+    fn browser() -> HWND {
+        unsafe extern "system" fn each(h: HWND, out: LPARAM) -> windows::core::BOOL {
+            let mut b = [0u16; 256];
+            let n = unsafe { GetWindowTextW(h, &mut b) } as usize;
+            if unsafe { IsWindowVisible(h) }.as_bool() && String::from_utf16_lossy(&b[..n]).contains("KoyunWebTest") {
+                unsafe { *(out.0 as *mut HWND) = h };
+                return false.into();
+            }
+            true.into()
+        }
+        let mut h = HWND::default();
+        unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut h as *mut _ as isize)); }
+        assert!(!h.is_invalid(), "没有浏览器窗口");
+        h
+    }
+
     pub fn act(what: &str) {
+        if let Some(k) = what.strip_prefix("web-") {
+            let h = browser();
+            match k {
+                "focused" => println!("{}", unsafe { GetForegroundWindow() } == h),
+                "input" => { focus(h); chord(VK_SPACE) }
+                "reverse" => { focus(h); chord(VK_T) }
+                _ => panic!("未知动作"),
+            }
+            return;
+        }
         let top = unsafe { FindWindowW(None, w!("KoyunSelfTest-edit")) }.expect("没有目标窗口");
         let win = std::mem::ManuallyDrop::new(Win { child: Command::new("cmd").args(["/c", "exit"]).spawn().unwrap(), top, edit: unsafe { GetDlgItem(Some(top), 7) }.unwrap() });
-        let chord = |k: VIRTUAL_KEY| { press(VK_CONTROL, false); press(VK_MENU, false); tap(k); press(VK_MENU, true); press(VK_CONTROL, true); };
         match what {
             "read" => println!("{}", win.text().replace("\r\n", "\n")),
             "focused" => println!("{}", unsafe { GetForegroundWindow() } == win.top),
             "hotkey-input" | "hotkey-reverse" => {
-                for _ in 0..60 {
-                    if unsafe { GetForegroundWindow() } == win.top { break; }
-                    tap(VK_MENU);
-                    unsafe { let _ = SetForegroundWindow(win.top); }
-                    sleep(Duration::from_millis(50));
-                }
-                sleep(Duration::from_millis(200));
+                focus(win.top);
                 if what == "hotkey-input" { chord(VK_SPACE) } else { chord(VK_T) }
             }
             "clipboard-set" => clipboard::copy_text("原来的剪贴板").unwrap(),
