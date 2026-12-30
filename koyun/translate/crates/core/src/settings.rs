@@ -138,6 +138,8 @@ pub struct Settings {
     pub realtime: bool,
     pub insert_mode: InsertMode,
     pub hotkeys: Hotkeys,
+    /// 暂停全部快捷键，托盘菜单可切换。
+    pub paused: bool,
     pub theme: String,
     pub opacity: u8,
     pub history_enabled: bool,
@@ -160,6 +162,7 @@ impl Default for Settings {
             realtime: false,
             insert_mode: InsertMode::Paste,
             hotkeys: Hotkeys::default(),
+            paused: false,
             theme: "system".into(),
             opacity: 100,
             history_enabled: false,

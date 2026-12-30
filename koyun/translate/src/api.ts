@@ -12,7 +12,7 @@ export type Settings = {
   schema: number; providers: Provider[]; routes: Record<RouteName, Route>;
   voice_engine: "local" | "online"; voice_model: string;
   target_lang: string; reverse_lang: string; tone: string; custom_prompt: string; realtime: boolean; insert_mode: InsertMode;
-  hotkeys: { input: string; reverse: string; voice: string }; theme: string; opacity: number; history_enabled: boolean;
+  hotkeys: { input: string; reverse: string; voice: string }; paused: boolean; theme: string; opacity: number; history_enabled: boolean;
   app_rules: AppRule[]; glossary: Term[]; panel_position: [number, number] | null;
 };
 export type Boot = { settings: Settings; keys: string[]; languages: [string, string][]; tones: [string, string][]; hotkey_errors: string[]; version: string };

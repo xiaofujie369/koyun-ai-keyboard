@@ -53,7 +53,7 @@ pub fn save_settings(app: AppHandle, w: WebviewWindow, st: State<App>, mut setti
     let old = st.settings.lock().unwrap().clone();
     settings.panel_position = old.panel_position.filter(|_| settings.panel_position.is_some());
     st.store.save_settings(&settings).map_err(|e| format!("保存失败：{e}"))?;
-    let rebind = old.hotkeys != settings.hotkeys;
+    let rebind = old.hotkeys != settings.hotkeys || old.paused != settings.paused;
     *st.settings.lock().unwrap() = settings.clone();
     for p in old.providers.iter().filter(|p| settings.provider(&p.id).is_none()) {
         os::key_delete(&p.id)?;
@@ -216,12 +216,12 @@ pub struct Inserted {
 
 /// 用户确认后把译文填回原窗口。不发送消息。
 #[tauri::command(async)]
-pub fn insert(app: AppHandle, w: WebviewWindow, st: State<App>, source: String, text: String, target_lang: String, moved: bool) -> Res<Inserted> {
+pub fn insert(app: AppHandle, w: WebviewWindow, st: State<App>, source: String, text: String, target_lang: String, moved: bool, original: bool) -> Res<Inserted> {
     if w.label() != "input" {
         return Err("不允许的操作".into());
     }
     if text.trim().is_empty() {
-        return Err("译文是空的".into());
+        return Err("没有要填入的文字".into());
     }
     let t = st.target.lock().unwrap().clone().ok_or(koyun_platform::InsertError::NoTarget.to_string())?;
     let (rule, history) = {
@@ -240,7 +240,8 @@ pub fn insert(app: AppHandle, w: WebviewWindow, st: State<App>, source: String, 
     });
     match r {
         Ok(Outcome::Confirmed) => {
-            if history {
+            // 直接填原文不算翻译，不进历史。
+            if history && !original {
                 let time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
                 let _ = st.store.add_history(HistoryItem { id: 0, time, source, translation: text, target_lang, app: t.exe, favorite: false });
                 let _ = app.emit("history", ());

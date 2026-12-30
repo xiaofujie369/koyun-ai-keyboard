@@ -18,7 +18,7 @@ nav{display:flex;gap:22px;align-items:center;flex-wrap:wrap}nav b{margin-right:a
 .pan{position:absolute;right:-14px;bottom:0;width:min(400px,92%);background:#fff;color:#17201b;border:1px solid #d3dbd6;border-radius:13px;box-shadow:0 14px 38px #06281a73;padding:12px 16px 14px;transition:opacity .25s,transform .25s}.pan.off{opacity:0;transform:translateY(12px)}
 .pan small{color:#5d665f;display:flex;justify-content:space-between}.pan p{margin:7px 0;min-height:26px;font-size:16px;line-height:1.5}.pan hr{border:0;border-top:1px solid #dfe3de;margin:0}.pan .en{color:var(--brand);font-weight:550}.pan div{text-align:right}.pan i{font-style:normal;background:var(--brand);color:#fff;border-radius:6px;padding:5px 14px;font-size:14px;display:inline-block}
 ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,4vw,56px)}ol h3{font-size:20px;margin:0 0 6px}ol kbd{display:inline-block;margin-bottom:14px;font:600 19px "Segoe UI",sans-serif;background:var(--soft);border:1px solid var(--line);border-bottom-width:3px;border-radius:8px;padding:8px 14px}
-.dark{background:var(--deep);color:#fff}.dark table{border-collapse:collapse;width:100%}.dark td,.dark th{text-align:left;vertical-align:top;padding:13px 20px 13px 0;border-top:1px solid #ffffff38}.dark th{font-weight:500;color:#c5dcd0;border:0}.dark td:last-child{font-weight:600}.dark a{color:var(--sun)}
+.soft{background:var(--soft)}.how{border-collapse:collapse;width:100%}.how td,.how th{text-align:left;vertical-align:top;padding:13px 24px 13px 0;border-top:1px solid var(--line)}.how th{border:0;font-weight:500;color:var(--sub)}.how td:first-child{width:38%}.dark{background:var(--deep);color:#fff}.dark table{border-collapse:collapse;width:100%}.dark td,.dark th{text-align:left;vertical-align:top;padding:13px 20px 13px 0;border-top:1px solid #ffffff38}.dark th{font-weight:500;color:#c5dcd0;border:0}.dark td:last-child{font-weight:600}.dark a{color:var(--sun)}
 .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,4vw,56px);margin-bottom:12px}.nums b{display:block;font-size:clamp(34px,4vw,48px);line-height:1.2;color:var(--link);margin-bottom:8px}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,6vw,88px)}code{overflow-wrap:anywhere;font-size:14px}ul{padding-left:1.2em;margin:0 0 14px}li{margin:6px 0}
 #feedback{background:var(--soft)}form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}label{display:block;font-size:14px;color:var(--sub)}.w{grid-column:1/-1}
 input,select,textarea{display:block;width:100%;margin-top:5px;font:16px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:46px}textarea{min-height:150px;resize:vertical}:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
@@ -26,7 +26,7 @@ button{font:650 17px inherit;font-family:inherit;background:var(--brand);color:#
 @media(max-width:820px){.hero,.two,.nums,ol{grid-template-columns:minmax(0,1fr)}.pan{right:-4px}}@media(max-width:520px){form{grid-template-columns:minmax(0,1fr)}nav{gap:14px}nav b{width:100%}.dark td,.dark th{padding-right:12px;font-size:15px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pan{transition:none}}
 </style></head><body>
-<div class="band top"><div class="in"><nav><b>Koyun AI Keyboard</b><a href="#privacy">隐私</a><a href="#limits">字数上限</a><a href="#install">安装</a><a href="#feedback">反馈问题</a><a href="https://github.com/xiaofujie369/koyun-ai-keyboard">源码</a></nav>
+<div class="band top"><div class="in"><nav><b>Koyun AI Keyboard</b><a href="#privacy">隐私</a><a href="#onoff">开关翻译</a><a href="#limits">字数上限</a><a href="#install">安装</a><a href="#feedback">反馈问题</a><a href="https://github.com/xiaofujie369/koyun-ai-keyboard">源码</a></nav>
 <div class="hero"><div><h1><span>你打中文，</span><span>对方收到英文</span></h1><p>一个开源的 Windows 输入法，自带翻译面板。打字或说话，原文和译文上下对照，确认后只把译文填进聊天框。</p>{{button}}<p class="facts">{{facts}}。免费，GPL-3.0 开源。</p></div>
 <div class="desk" aria-label="演示：在聊天软件里输入中文，填入英文"><div class="chat"><header>Maria</header><div class="log" id="log"><span class="t">Hi! When can you ship the samples?</span></div><div class="box" id="box"></div></div>
 <div class="pan" id="pan"><small><span>翻译输入</span><span>英语 · 自然</span></small><p id="zh">样品周四寄出，大概五天能到。</p><hr><p class="en" id="en">The samples ship on Thursday and should arrive in about five days.</p><div><i id="go">填入</i></div></div></div></div></div></div>
@@ -34,6 +34,15 @@ button{font:650 17px inherit;font-family:inherit;background:var(--brand);color:#
 <li><kbd>Ctrl + Alt + 空格</kbd><h3>呼出面板</h3><p>光标停在微信、Telegram、WhatsApp、Discord 或网页的输入框里就行。想说话就点“语音”。</p></li>
 <li><kbd>Ctrl + Enter</kbd><h3>翻译</h3><p>译文出现在原文下面，可以直接改，也可以换语气、再润色一遍。</p></li>
 <li><kbd>Ctrl + Enter</kbd><h3>填入译文</h3><p>只填译文，原文不会过去。发不发送由你按，它不会替你发。</p></li></ol></div></div>
+<div class="band soft" id="onoff"><div class="in"><h2>不是每句话都要翻译</h2><p style="font-size:18px;margin-bottom:26px">平时打字就是普通输入法，不会翻译，打的字也不会发到网上。只有你按下快捷键，才翻译那一句。</p>
+<div class="scroll"><table class="how"><tr><th>你的情况</th><th>怎么做</th></tr>
+<tr><td>跟家人、同事说中文</td><td>直接打字，什么都不用开</td></tr>
+<tr><td>这一句要翻译</td><td>按 <b>Ctrl + Alt + 空格</b>，写完翻译再填入</td></tr>
+<tr><td>打开了面板，又不想翻译了</td><td>点“填原文”，或按 <b>Ctrl + Shift + Enter</b>。想取消就按 <b>Esc</b></td></tr>
+<tr><td>某个软件永远不要翻译，比如网银</td><td>设置里的“应用规则”，添加它的程序名，勾选“停用”</td></tr>
+<tr><td>某个软件固定译成某种语言</td><td>同样在“应用规则”里，给它选好语言和语气</td></tr>
+<tr><td>暂时全部关掉，比如打游戏</td><td>右键任务栏右下角的 Koyun 翻译图标，勾选“暂停翻译快捷键”。再点一次恢复</td></tr>
+<tr><td>只想要输入法</td><td>暂停翻译快捷键就行，打字不受影响</td></tr></table></div></div></div>
 <div class="band dark" id="privacy"><div class="in"><h2>你的内容去了哪里</h2><table><tr><th>你做的事</th><th>内容去向</th></tr>
 <tr><td>用输入法打字、选词</td><td>留在你的电脑</td></tr><tr><td>用语音说话（默认）</td><td>在你的电脑上识别，录音不保存</td></tr><tr><td>按下翻译</td><td>这一次的文字，发给你自己填写的 AI 服务</td></tr><tr><td>安装、使用、崩溃</td><td>不统计，不上报</td></tr><tr><td>点这个网站的下载</td><td>只记日期和版本的次数，不存 IP</td></tr></table>
 <p style="margin-top:20px">密码框里不会触发翻译。API Key 存在 Windows 凭据管理器。全部代码可以<a href="https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/PRIVACY.md">自己核对</a>。</p></div></div>

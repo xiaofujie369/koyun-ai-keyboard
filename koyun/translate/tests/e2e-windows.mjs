@@ -52,6 +52,13 @@ try {
   check(act("focused") === "true", "焦点回到目标窗口"); await wait(800); check(act("clipboard-get") === "原来的剪贴板", "剪贴板恢复", act("clipboard-get"));
   check(seen.some((x) => x.url === "/v1/chat/completions" && x.body.includes("⟦K0⟧") && !x.body.includes("example.com/订单?id=7 谢谢")), "发给 AI 的原文里网址已换成占位符");
   await s.getByRole("button", { name: "隐私与历史" }).click(); await s.getByText("Hello 👋").waitFor(); check(true, "历史记录");
+  const requests = seen.length; act("hotkey-input"); await until(() => act("focused") === "false", "再次呼出面板");
+  await p.getByLabel("原文", { exact: true }).fill("这句不翻译"); await p.keyboard.press("Control+Shift+Enter");
+  const plain = await until(() => act("read").endsWith("这句不翻译"), "原文填入").catch(() => false); check(plain && seen.length === requests, "直接填原文，没有联网", act("read"));
+  await s.getByRole("button", { name: "常规" }).click(); await s.getByLabel("暂停翻译快捷键").check(); await s.getByRole("button", { name: "保存" }).click(); await wait(800);
+  act("hotkey-input"); await wait(1000); check(act("focused") === "true", "暂停后快捷键不再呼出面板");
+  await s.getByLabel("暂停翻译快捷键").uncheck(); await s.getByRole("button", { name: "保存" }).click(); await wait(800);
+  act("hotkey-input"); await until(() => act("focused") === "false", "恢复快捷键"); check(true, "取消暂停后快捷键恢复");
   spawn(app, []); await wait(1500); check(exited === null, "重复启动不会开第二个");
   await s.getByRole("button", { name: "清除全部数据" }).click(); await s.getByRole("button", { name: "确定，全部删除" }).click(); await s.getByText("已全部清除").waitFor();
   check(!fs.existsSync(path.join(data, "history.json")) && !execFileSync("cmdkey", ["/list"], { encoding: "utf8" }).includes("KoyunTranslate"), "清除数据后历史和 Key 都不在了");

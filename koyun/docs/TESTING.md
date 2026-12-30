@@ -22,6 +22,7 @@
 - [ ] 微信、QQ、企业微信、钉钉、飞书、Telegram、WhatsApp、Discord、Slack、Teams、Line
 - [ ] Chrome / Edge / Firefox 网页输入框，Word、Excel、Outlook
 - [ ] 真实的 Sub2API 或 OpenAI 服务，以及译文质量
+- [ ] 托盘菜单“暂停翻译快捷键”、在停用的程序里按“看懂外语”
 - [ ] 真实麦克风（识别本身已用真录音测过）
 - [ ] 在线语音识别服务
 - [ ] 多显示器、不同缩放比例、深色模式

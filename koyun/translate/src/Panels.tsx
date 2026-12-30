@@ -101,11 +101,12 @@ export function InputPanel({ boot }: { boot: Boot }) {
     }
   };
 
-  const insert = async () => {
-    if (!fresh || busy) return;
+  /** original：这句不用翻译，直接填原文，不联网。 */
+  const insert = async (original = false) => {
+    if (busy || recording || blocked || target?.elevated || (original ? !source.trim() : !fresh)) return;
     setBusy("insert"); setNotice(null);
     try {
-      const r = await call<{ confirmed: boolean }>("insert", { source, text: output, targetLang: lang, moved: moved.current });
+      const r = await call<{ confirmed: boolean }>("insert", { source, text: original ? source : output, targetLang: lang, moved: moved.current, original });
       moved.current = false;
       if (r.confirmed) { setSource(""); setOutput(""); setBasis(""); setEdited(false); }
       else setNotice({ text: "已发出粘贴，但没看到对方程序读取。请看看有没有填进去，没有的话点“复制”。", bad: true });
@@ -175,7 +176,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
       else if (busy) { stop(); setBusy(null); setOutput(""); } else close();
     } else if (e.key === "Enter" && e.ctrlKey && !e.repeat) {
       e.preventDefault();
-      if (recording) void stopVoice(); else if (fresh) void insert(); else if (!busy) void run("translate");
+      if (e.shiftKey) void insert(true); else if (recording) void stopVoice(); else if (fresh) void insert(); else if (!busy) void run("translate");
     }
   };
 
@@ -201,6 +202,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
         <footer>
           <button className={`mic ${recording ? "on" : ""}`} aria-pressed={recording} disabled={!!busy || !!blocked} onClick={() => void (recording ? stopVoice() : startVoice())}
             style={recording ? { boxShadow: `0 0 0 ${2 + level * 10}px var(--accent-soft)` } : undefined}>{recording ? "说完了" : "语音"}</button>
+          {source.trim() && !recording && <button className="plain" disabled={!!busy || !!blocked || target?.elevated} title="不翻译，直接填入原文（Ctrl+Shift+Enter）" onClick={() => void insert(true)}>填原文</button>}
           <span className="space" />
           {fresh && <><button onClick={() => void copy()}>复制</button>
             <button disabled={!!busy} onClick={() => void run("polish")}>润色</button>
@@ -235,9 +237,9 @@ export function ReversePanel({ boot }: { boot: Boot }) {
     finally { if (job.current === j) { job.current = null; setBusy(false); } }
   };
   const close = () => { stop(); setSource(""); setOutput(""); setNotice(null); void call("hide", { moved: false }); };
-  useEvent<{ text: string; auto: boolean; lang: string }>("open", (o) => {
+  useEvent<{ text: string; auto: boolean; disabled: string | null; lang: string }>("open", (o) => {
     stop(); setOutput(""); setSource(o.text); setLang(o.lang);
-    setNotice(!o.text.trim() ? { text: "没有选中文字。可以把外语贴在上面。" } : o.auto ? null : { text: "没有读到选中的文字，这是剪贴板里的内容。确认后再点“翻译”。" });
+    setNotice(o.disabled ? { text: `你在应用规则里停用了 ${o.disabled}，没有读取任何内容。`, bad: true } : !o.text.trim() ? { text: "没有选中文字。可以把外语贴在上面。" } : o.auto ? null : { text: "没有读到选中的文字，这是剪贴板里的内容。确认后再点“翻译”。" });
     if (o.text.trim() && o.auto) void run(o.text, o.lang); else setTimeout(() => input.current?.focus());
   });
   return (

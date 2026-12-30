@@ -155,6 +155,7 @@ export function SettingsView({ boot }: { boot: Boot }) {
       <main>
         <h1>{tab}</h1>
         {tab === "常规" && <>
+          <Check label="暂停翻译快捷键" hint="勾选后快捷键全部失效，打字不受影响。右键托盘图标也能切换。" value={d.paused} onChange={(v) => set({ paused: v })} />
           <Row label="默认译成"><Pick value={d.target_lang} options={boot.languages} onChange={(v) => set({ target_lang: v })} /></Row>
           <Row label="看懂外语时译成"><Pick value={d.reverse_lang} options={boot.languages} onChange={(v) => set({ reverse_lang: v })} /></Row>
           <Row label="默认语气"><Pick value={d.tone} options={boot.tones} onChange={(v) => set({ tone: v })} /></Row>

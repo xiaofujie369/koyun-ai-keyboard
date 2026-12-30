@@ -11,7 +11,7 @@ const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "FAIL", what, 
 
 const settings = { schema: 1, providers: [{ id: "p1", name: "Sub2API", base_url: "https://sub.example.com/v1", temperature: null, max_tokens: null, timeout_secs: 60 }],
   routes: { translate: { provider: "p1", model: "fast" }, premium: { provider: "p1", model: "best" }, writing: { provider: "", model: "" }, asr: { provider: "p1", model: "whisper-1" }, fallback: { provider: "", model: "" } },
-  voice_engine: "local", voice_model: "", target_lang: "en", reverse_lang: "zh-CN", tone: "natural", custom_prompt: "", realtime: false, insert_mode: "paste", hotkeys: { input: "Ctrl+Alt+Space", reverse: "Ctrl+Alt+T", voice: "Ctrl+Alt+Y" }, theme: "light", opacity: 100, history_enabled: false, app_rules: [], glossary: [], panel_position: null };
+  voice_engine: "local", voice_model: "", target_lang: "en", reverse_lang: "zh-CN", tone: "natural", custom_prompt: "", realtime: false, insert_mode: "paste", hotkeys: { input: "Ctrl+Alt+Space", reverse: "Ctrl+Alt+T", voice: "Ctrl+Alt+Y" }, paused: false, theme: "light", opacity: 100, history_enabled: false, app_rules: [], glossary: [], panel_position: null };
 const boot = { settings, keys: ["p1"], languages: [["en", "英语"], ["ja", "日语"], ["zh-CN", "简体中文"]], tones: [["natural", "自然"], ["business", "商务"]], hotkey_errors: [], version: "0.1.0" };
 
 function mock(boot) {
@@ -113,6 +113,18 @@ async function voice() {
   await t.fire("open", { ...target, voice: true }); await t.page.getByRole("button", { name: "填入" }).waitFor();
   check(await t.src.inputValue() === "说的话" && await t.out.inputValue() === "EN(说的话)" && (await t.calls("insert")).length === 0, "语音识别后自动翻译，不自动填入"); await t.page.close();
 }
+async function noTranslate() {
+  const t = await open("input", { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } } }); await t.fire("open", target);
+  await t.src.fill("妈，晚上回家吃饭"); await t.shot("plain"); await t.page.getByRole("button", { name: "填原文" }).click();
+  await t.page.waitForFunction(() => window.calls.some((c) => c[0] === "insert")); const a = (await t.calls("insert"))[0];
+  check(a.text === "妈，晚上回家吃饭" && a.original === true && (await t.calls("translate")).length === 0, "不用翻译时直接填原文，不联网，没配 AI 也能用");
+  await t.src.fill("好的"); await t.src.press("Control+Shift+Enter"); await t.page.waitForFunction(() => window.calls.filter((c) => c[0] === "insert").length === 2);
+  check((await t.calls("insert"))[1].text === "好的" && (await t.calls("translate")).length === 0, "Ctrl+Shift+Enter 填原文");
+  await t.fire("open", { ...target, disabled: true }); await t.src.fill("x"); await t.src.press("Control+Shift+Enter"); check((await t.calls("insert")).length === 2, "停用的程序里什么都不填"); await t.page.close();
+  const r = await open("reverse"); await r.fire("open", { text: "", auto: false, disabled: "Bank.exe", lang: "zh-CN" }); await r.page.getByText("停用了 Bank.exe").waitFor(); check((await r.calls("translate")).length === 0, "停用的程序里不读选中文字"); await r.page.close();
+  const s = await open("settings", {}, { width: 760, height: 640 }); await s.page.getByLabel("暂停翻译快捷键").check(); await s.page.getByRole("button", { name: "保存" }).click(); await s.page.waitForFunction(() => window.calls.some((c) => c[0] === "save_settings"));
+  check((await s.calls("save_settings"))[0].settings.paused === true, "设置里可以暂停全部快捷键"); await s.page.close();
+}
 async function limits() {
   const t = await open("input"); const go = t.page.getByRole("button", { name: "翻译", exact: true });
   await t.src.fill("字".repeat(8001)); await t.page.getByRole("alert").waitFor(); await t.shot("limit");
@@ -165,5 +177,5 @@ async function settingsFlow() {
 }
 async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
 
-await Promise.all([inputFlow, composition, races, refusal, limits, voice, localVoice, voiceSettings, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
 await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

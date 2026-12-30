@@ -7,7 +7,7 @@ mod voice;
 use koyun_core::{provider::Api, settings::Settings, store::Store};
 use koyun_platform::Target;
 use std::{collections::HashMap, sync::Mutex};
-use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, Manager, WindowEvent};
+use tauri::{menu::{CheckMenuItem, Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, Manager, WindowEvent};
 use tokio_util::sync::CancellationToken;
 
 pub struct App {
@@ -23,6 +23,9 @@ pub struct App {
     pub model_cancel: Mutex<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub hotkey_errors: Mutex<Vec<String>>,
 }
+
+/// 托盘里的“暂停翻译快捷键”，设置页改动时同步勾选。
+pub struct PauseItem(pub CheckMenuItem<tauri::Wry>);
 
 fn main() {
     if tauri::webview_version().is_err() {
@@ -62,11 +65,16 @@ fn main() {
             let h = app.handle();
             panel::create(h, "input", 460.0, 236.0)?;
             panel::create(h, "reverse", 460.0, 236.0)?;
+            let pause = CheckMenuItem::with_id(h, "pause", "暂停翻译快捷键", true, false, None::<&str>)?;
+            app.manage(PauseItem(pause.clone()));
             panel::register_hotkeys(h);
 
-            let items = [("input", "翻译输入"), ("clip", "翻译剪贴板文字"), ("settings", "设置…"), ("quit", "退出")];
             let menu = Menu::new(h)?;
-            for (id, label) in items {
+            for (id, label) in [("input", "翻译输入"), ("clip", "翻译剪贴板文字")] {
+                menu.append(&MenuItem::with_id(h, id, label, true, None::<&str>)?)?;
+            }
+            menu.append(&pause)?;
+            for (id, label) in [("settings", "设置…"), ("quit", "退出")] {
                 menu.append(&MenuItem::with_id(h, id, label, true, None::<&str>)?)?;
             }
             TrayIconBuilder::with_id("main")
@@ -77,6 +85,7 @@ fn main() {
                 .on_menu_event(|app, e| match e.id().as_ref() {
                     "input" => panel::open_input(app, false),
                     "clip" => panel::open_reverse_clipboard(app),
+                    "pause" => panel::toggle_pause(app),
                     "settings" => panel::open_settings(app),
                     "quit" => app.exit(0),
                     _ => {}

@@ -19,6 +19,8 @@ struct OpenReverse {
     text: String,
     /// 用户亲手选中的才直接翻译；剪贴板里可能是密码，先给用户看。
     auto: bool,
+    /// 用户在应用规则里停用了这个程序。
+    disabled: Option<String>,
     lang: String,
 }
 
@@ -98,25 +100,27 @@ pub fn open_reverse(app: &AppHandle) {
     background(app, |app| {
         let t = os::capture();
         // 选区必须在我们拿走焦点之前读。没有选中文字时用剪贴板。
-        let blocked = t.as_ref().is_some_and(|t| t.password);
+        // 密码框和用户停用的程序里，既不读选区也不读剪贴板。
+        let off = t.as_ref().is_some_and(|t| app.state::<App>().settings.lock().unwrap().for_app(&t.exe).disabled);
+        let blocked = off || t.as_ref().is_some_and(|t| t.password);
         let selected = t.as_ref().filter(|_| !blocked).and_then(os::read_selection);
         let auto = selected.is_some();
         let text = selected.or_else(|| if blocked { None } else { os::read_text() });
-        show_reverse(app, text.unwrap_or_default(), auto, t.as_ref().and_then(os::anchor));
+        show_reverse(app, text.unwrap_or_default(), auto, off.then(|| t.as_ref().map_or(String::new(), |t| t.exe.clone())), t.as_ref().and_then(os::anchor));
     });
 }
 
 pub fn open_reverse_clipboard(app: &AppHandle) {
-    background(app, |app| show_reverse(app, os::read_text().unwrap_or_default(), true, None));
+    background(app, |app| show_reverse(app, os::read_text().unwrap_or_default(), true, None, None));
 }
 
-fn show_reverse(app: &AppHandle, text: String, auto: bool, anchor: Option<(i32, i32, i32, i32)>) {
+fn show_reverse(app: &AppHandle, text: String, auto: bool, disabled: Option<String>, anchor: Option<(i32, i32, i32, i32)>) {
     let Some(w) = app.get_webview_window("reverse") else { return };
     if !w.is_visible().unwrap_or(false) {
         place(&w, anchor, None);
     }
     let lang = app.state::<App>().settings.lock().unwrap().reverse_lang.clone();
-    let _ = w.emit_to("reverse", "open", OpenReverse { text, auto, lang });
+    let _ = w.emit_to("reverse", "open", OpenReverse { text, auto, disabled, lang });
     show(&w);
 }
 
@@ -135,12 +139,33 @@ pub fn open_settings(app: &AppHandle) {
     });
 }
 
+pub fn toggle_pause(app: &AppHandle) {
+    let st = app.state::<App>();
+    {
+        let mut s = st.settings.lock().unwrap();
+        s.paused = !s.paused;
+        let _ = st.store.save_settings(&s);
+    }
+    register_hotkeys(app);
+    let _ = app.emit("settings", ());
+}
+
 /// 逐个注册，被占用的记下来给设置页显示，不影响其余的。
 pub fn register_hotkeys(app: &AppHandle) {
     let st = app.state::<App>();
-    let keys = st.settings.lock().unwrap().hotkeys.clone();
+    let (keys, paused) = {
+        let s = st.settings.lock().unwrap();
+        (s.hotkeys.clone(), s.paused)
+    };
+    if let Some(item) = app.try_state::<crate::PauseItem>() {
+        let _ = item.0.set_checked(paused);
+    }
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
+    if paused {
+        st.hotkey_errors.lock().unwrap().clear();
+        return;
+    }
     let mut errors = vec![];
     for (name, combo, action) in [("翻译输入", keys.input, 0u8), ("反向翻译", keys.reverse, 1), ("语音输入", keys.voice, 2)] {
         if combo.is_empty() {
