@@ -31,13 +31,13 @@ function mock(boot) {
       if (cmd === "bootstrap") return structuredClone(boot);
       if (cmd === "save_settings") { boot.settings = structuredClone(a.settings); return; }
       if (cmd === "set_key") { boot.keys.push(a.provider); setTimeout(() => window.fire("settings")); return; }
-      if (cmd === "list_models") return ["fast", "best"];
+      if (cmd === "list_models") return window.models ?? ["best", "fast", "gpt-image-1", "text-embedding-3-large", "whisper-1"];
       if (cmd === "test_model") return "0.8 秒：Hello";
       if (cmd === "history") return [];
       if (cmd === "voice_start") return window.installed ?? true;
       if (cmd === "voice_models") return { available: true, selected: "m1", models: [["m1", "中英流式", 133895136, 5e8], ["m2", "高精度", 841730611, 15e8]].map(([id, title, size, memory]) => ({ id, title, description: "说明", languages: ["zh", "en"], installed: id === "m1" && (window.installed ?? true), installed_size: size, archive_size: size, memory, license_spdx: "Apache-2.0", license_source: "", license_notice: "来源", import_files: [{ name: "a.tar.bz2", url: "https://github.com/x/a.tar.bz2" }] })) };
       if (cmd === "voice_model_install") {
-        for (let i = 0; i < 3; i++) { await wait(window.delay); cbs[a.onProgress.id]({ index: i, message: { stage: "download", downloaded: i * 50, total: 100 } }); }
+        for (let i = 0; i < 3; i++) { await wait(window.delay); cbs[a.onProgress.id]({ index: i, message: { stage: "download", downloaded: i * 50, total: 100 } }); while (i === 1 && window.hold) await wait(20); }
         await wait(window.delay * 10); window.installed = true; return true;
       }
       if (cmd === "voice_stop") { await wait(window.delay); return "说的话"; }
@@ -137,11 +137,11 @@ async function limits() {
   check((await r.calls("translate")).length === 0, "选中的外语超长时不偷偷只译前半"); await r.page.close();
 }
 async function localVoice() {
-  const t = await open("input"); await t.page.evaluate(() => { window.installed = false; }); await t.src.fill("前文");
+  const t = await open("input"); await t.page.evaluate(() => { window.installed = false; window.hold = true; }); await t.src.fill("前文");
   const mic = t.page.getByRole("button", { name: "语音", exact: true });
   await mic.click(); await t.page.getByRole("button", { name: "下载", exact: true }).waitFor(); await t.shot("voice-download");
   check((await t.calls("voice_model_install")).length === 0 && (await t.page.getByRole("status").innerText()).includes("134 MB"), "没有模型时先问，不自动下载");
-  await t.page.getByRole("button", { name: "下载", exact: true }).click(); await t.page.getByText("正在下载 50%").waitFor();
+  await t.page.getByRole("button", { name: "下载", exact: true }).click(); await t.page.getByText("正在下载 50%").waitFor(); await t.page.evaluate(() => { window.hold = false; });
   await t.page.getByText("识别模型装好了").waitFor(); await mic.click(); await t.page.getByRole("button", { name: "说完了" }).waitFor();
   await t.fire("voice-partial", "边说"); await t.fire("voice-partial", "边说边出字"); await t.shot("voice-partial");
   check(await t.src.inputValue() === "前文\n边说边出字" && await t.src.evaluate((e) => e.readOnly), "边说边出字，接在已有原文后面");
@@ -162,13 +162,26 @@ async function reverse() {
   const [c] = await t.calls("translate"); check(c.req.kind === "reverse" && c.req.target_lang === "zh-CN", "选中文字自动译回中文", c); await t.shot("reverse");
   await t.fire("open", { text: "clipboard secret", auto: false, lang: "zh-CN" }); await t.page.waitForTimeout(200); check((await t.calls("translate")).length === 1, "剪贴板内容要用户确认才发送"); await t.page.close();
 }
+async function pickModel(t) {
+  const box = t.page.getByRole("combobox", { name: "翻译模型", exact: true }), opts = t.page.locator("[role=listbox] [role=option]");
+  await box.click(); const all = await opts.allInnerTexts(); check(all.join() === "best,fast,gpt-image-1,text-embedding-3-large,whisper-1" && await t.page.getByText("看起来不是文字模型").isVisible(), "文字模型排前面，其余不隐藏", all); await t.shot("models");
+  await opts.filter({ hasText: "best" }).click(); await box.click(); check(await opts.count() === 5 && await opts.last().evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + 20, r.y + 8)); }), "已选了模型再点开仍显示全部");
+  await box.fill("FAS"); check((await opts.allInnerTexts()).join() === "fast", "打字筛选，不分大小写"); await box.press("ArrowDown"); await box.press("Enter"); check(await box.inputValue() === "fast", "键盘选择");
+  await box.fill("my-own-model"); await t.page.getByText("会按你填的名字使用").waitFor(); check(true, "列表里没有的可以手填"); await box.fill("fast"); await box.press("Escape");
+}
+async function reopenModels() {
+  const t = await open("settings", {}, { width: 860, height: 640 }); await t.page.getByRole("button", { name: "AI 服务" }).click(); const box = t.page.getByRole("combobox", { name: "翻译模型", exact: true });
+  check((await t.calls("list_models")).length === 0, "打开设置时不自动联网"); await box.click(); await t.page.getByRole("option", { name: "best" }).waitFor(); check(true, "重开设置后点开模型框会自动读取"); await t.page.close();
+  const f = await open("settings", {}, { width: 860, height: 640 }); await f.page.evaluate(() => { window.fail.list_models = "这个服务不支持读取模型"; }); await f.page.getByRole("button", { name: "AI 服务" }).click();
+  const b = f.page.getByRole("combobox", { name: "翻译模型", exact: true }); await b.click(); await f.page.getByText("可以直接手填模型名").waitFor(); await b.fill("custom"); check(await b.inputValue() === "custom", "读不到模型时说明原因并可手填"); await f.page.close();
+}
 async function settingsFlow() {
   const t = await open("settings", { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } }, keys: [] }, { width: 860, height: 640 });
   await t.page.getByRole("button", { name: "添加 Sub2API" }).click(); await t.page.getByLabel("服务地址").fill("https://sub.example.com"); await t.page.getByLabel(/API Key/).fill("k-secret");
-  await t.page.getByRole("button", { name: "保存 Key" }).click(); await t.page.getByText("API Key 已保存").waitFor();
+  await t.page.getByRole("button", { name: "保存并读取模型" }).click(); await t.page.getByText("读到 5 个模型").waitFor();
   const saves = await t.calls("save_settings"); check(saves.length === 1 && !JSON.stringify(saves).includes("k-secret"), "Key 不进设置文件"); check(await t.page.getByLabel(/API Key/).inputValue() === "", "保存后清掉输入框里的 Key");
-  await t.page.getByRole("button", { name: "测试连接并读取模型" }).click(); await t.page.getByText("有 2 个模型").waitFor();
-  check(await t.page.getByLabel("翻译用的服务").inputValue() !== "", "第一个服务自动用于翻译"); await t.page.getByLabel("翻译模型", { exact: true }).fill("fast"); await t.page.getByRole("button", { name: "测试翻译模型" }).click(); await t.page.getByText("0.8 秒").waitFor(); check(true, "测试模型"); await t.shot("settings-ai");
+  check((await t.calls("list_models")).length === 1, "保存 Key 后自动读取模型");
+  check(await t.page.getByLabel("翻译用的服务").inputValue() !== "", "第一个服务自动用于翻译"); await pickModel(t); await t.page.getByRole("button", { name: "测试翻译模型" }).click(); await t.page.getByText("0.8 秒").waitFor(); check(true, "测试模型"); await t.shot("settings-ai");
   await t.page.getByRole("button", { name: "快捷键" }).click(); const h = t.page.getByLabel("翻译输入快捷键"); await h.press("A"); check(await h.inputValue() === "Ctrl+Alt+Space", "单个字母不能当全局快捷键"); await h.press("Control+Shift+KeyK"); check(await h.inputValue() === "Ctrl+Shift+K", "录入快捷键", await h.inputValue());
   await t.page.getByRole("button", { name: "词典" }).click(); await t.page.getByRole("button", { name: "添加词条" }).click(); await t.page.getByLabel("原词").fill("科云"); await t.page.getByLabel("译法").fill("Koyun"); await t.page.getByRole("button", { name: "保存", exact: true }).click(); await t.page.getByText("已保存", { exact: true }).waitFor();
   const last = (await t.calls("save_settings")).at(-1).settings; check(last.glossary[0].target === "Koyun" && last.hotkeys.input === "Ctrl+Shift+K", "保存词典和快捷键");
@@ -177,5 +190,5 @@ async function settingsFlow() {
 }
 async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
 
-await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, reopenModels, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
 await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

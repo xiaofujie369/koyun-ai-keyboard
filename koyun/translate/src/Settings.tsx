@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { applyTheme, call, installModel, mb, message, useEvent, type AppRule, type Boot, type HistoryItem, type Provider, type RouteName, type Settings, type VoiceModel, type VoiceModels } from "./api";
 
 const TABS = ["常规", "AI 服务", "语音", "应用规则", "词典", "快捷键", "隐私与历史", "关于"] as const;
@@ -35,13 +35,64 @@ function Hotkey({ value, onChange, label }: { value: string; onChange: (v: strin
   return <input className="hotkey" aria-label={label} readOnly value={value} placeholder="未设置" onKeyDown={onKey} />;
 }
 
-function ProviderCard({ p, hasKey, change, remove, ensureSaved, models, setModels }: { p: Provider; hasKey: boolean; change: (p: Provider) => void; remove: () => void; ensureSaved: () => Promise<void>; models: string[]; setModels: (m: string[]) => void }) {
+const SPEECH = /whisper|transcri|asr|sensevoice|speech-to|voxtral/i;
+const NOT_CHAT = /embed|rerank|bge-|image|dall|flux|sora|video|veo|tts|audio|speech|realtime|moderation|whisper|transcri|asr|sensevoice/i;
+/** 适合这个用途的排前面，其余的放后面但不隐藏，免得猜错名字就选不到。 */
+function sortModels(all: string[], speech: boolean) {
+  const fit = (m: string) => (speech ? SPEECH.test(m) : !NOT_CHAT.test(m));
+  return { good: all.filter(fit), rest: all.filter((m) => !fit(m)) };
+}
+
+/** 可以选、可以搜，也可以手填。打开时总是显示全部，开始打字才筛选。 */
+function ModelBox({ label, value, onChange, models, load, speech, disabled }: { label: string; value: string; onChange: (v: string) => void; models?: string[]; load: () => Promise<void>; speech: boolean; disabled: boolean }) {
+  const id = useId();
+  const box = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(false);
+  const [at, setAt] = useState(-1);
+  const [state, setState] = useState("");
+  const show = async () => {
+    if (open || disabled) return;
+    setOpen(true); setTyped(false); setAt(-1);
+    if (models) return;
+    setState("正在读取模型…");
+    try { await load(); setState(""); } catch (e) { setState(`${message(e)}。可以直接手填模型名。`); }
+  };
+  const { good, rest } = sortModels((models ?? []).filter((m) => !typed || m.toLowerCase().includes(value.trim().toLowerCase())), speech);
+  const items = [...good, ...rest];
+  const choose = (m: string) => { onChange(m); setOpen(false); };
+  // 靠近窗口底部时把列表滚出来，不被底栏挡住。
+  useEffect(() => { if (open) box.current?.querySelector("ul")?.scrollIntoView({ block: "center" }); }, [open, models, state]);
+  useEffect(() => { if (at >= 0) document.getElementById(`${id}-${at}`)?.scrollIntoView({ block: "nearest" }); }, [at, id]);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) void show(); else if (items.length) setAt((n) => (n + (e.key === "ArrowDown" ? 1 : -1) + items.length + (n < 0 && e.key === "ArrowUp" ? 1 : 0)) % items.length);
+    } else if (e.key === "Enter" && open && items[at]) { e.preventDefault(); choose(items[at]); }
+    else if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); }
+  };
+  const item = (m: string, i: number) => <li key={m} id={`${id}-${i}`} role="option" aria-selected={m === value} className={i === at ? "at" : ""} onMouseDown={(e) => { e.preventDefault(); choose(m); }}>{m}</li>;
+  return <span className="models" ref={box} onBlur={(e) => { if (!box.current?.contains(e.relatedTarget)) setOpen(false); }}>
+    <input role="combobox" aria-label={label} aria-expanded={open} aria-controls={id} aria-activedescendant={at >= 0 ? `${id}-${at}` : undefined} spellCheck={false} autoComplete="off" disabled={disabled} placeholder={disabled ? "先选服务" : "点开选择或手填"} value={value}
+      onClick={() => void show()} onKeyDown={onKey} onChange={(e) => { onChange(e.target.value); setTyped(true); setAt(-1); void (open || show().then(() => setTyped(true))); }} />
+    {open && (state || models) && <ul id={id} role="listbox" aria-label={`${label}列表`}>
+      {state ? <li className="tip">{state}</li> : !items.length ? <li className="tip">{models?.length ? "没有匹配的模型，会按你填的名字使用" : "服务没有列出模型，请手填"}</li> : <>
+        {good.map(item)}{rest.length > 0 && <li className="tip">{speech ? "其他模型" : "看起来不是文字模型"}</li>}{rest.map((m, i) => item(m, good.length + i))}</>}
+    </ul>}
+  </span>;
+}
+
+function ProviderCard({ p, hasKey, change, remove, ensureSaved, load }: { p: Provider; hasKey: boolean; change: (p: Provider) => void; remove: () => void; ensureSaved: () => Promise<void>; load: () => Promise<string[]> }) {
   const [key, setKey] = useState("");
   const [state, setState] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const act = async (f: () => Promise<string>) => {
     setBusy(true); setState(null);
     try { setState({ text: await f() }); } catch (e) { setState({ text: message(e), bad: true }); } finally { setBusy(false); }
+  };
+  const read = async (prefix: string) => {
+    const m = await load();
+    return prefix + (m.length ? `连接正常，读到 ${m.length} 个模型。请在下面“模型”里选择。` : "连接正常，但服务没有列出模型，请在下面手填模型名。");
   };
   const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
   return (
@@ -51,19 +102,19 @@ function ProviderCard({ p, hasKey, change, remove, ensureSaved, models, setModel
       <Row label="服务地址" hint="例如 https://你的域名/v1。公网地址必须是 https。"><input spellCheck={false} value={p.base_url} placeholder="https://" onChange={(e) => change({ ...p, base_url: e.target.value })} /></Row>
       <Row label="API Key" hint={hasKey ? "已保存在 Windows 凭据管理器。改服务地址后需要重新填写。" : "保存在 Windows 凭据管理器，不写进设置文件。"}>
         <span className="inline"><input type="password" autoComplete="off" value={key} placeholder={hasKey ? "已保存，填写即替换" : ""} onChange={(e) => setKey(e.target.value)} />
-          <button disabled={!key} onClick={() => void act(async () => { await ensureSaved(); await call("set_key", { provider: p.id, key }); setKey(""); return "API Key 已保存"; })}>保存 Key</button></span></Row>
+          <button disabled={!key} onClick={() => void act(async () => { await ensureSaved(); await call("set_key", { provider: p.id, key }); setKey("");
+            try { return await read("Key 已保存，"); } catch (e) { throw `Key 已保存，但读不到模型：${message(e)}`; } })}>保存并读取模型</button></span></Row>
       <details><summary>高级</summary>
         <Row label="温度" hint="留空由服务决定。部分推理模型不支持。"><input inputMode="decimal" defaultValue={p.temperature ?? ""} onChange={(e) => change({ ...p, temperature: num(e.target.value) })} /></Row>
         <Row label="最大 tokens" hint="留空不限制。"><input inputMode="numeric" defaultValue={p.max_tokens ?? ""} onChange={(e) => { const n = num(e.target.value); change({ ...p, max_tokens: n && Math.round(n) }); }} /></Row>
         <Row label="超时（秒）"><input inputMode="numeric" defaultValue={p.timeout_secs} onChange={(e) => change({ ...p, timeout_secs: Math.round(num(e.target.value) ?? 60) })} /></Row>
       </details>
       <div className="actions">
-        <button disabled={!hasKey} onClick={() => void act(async () => { await ensureSaved(); const m = await call<string[]>("list_models", { provider: p.id }); setModels(m); return m.length ? `连接正常，有 ${m.length} 个模型` : "连接正常，但服务没有列出模型，请手动填写模型名"; })}>测试连接并读取模型</button>
+        <button disabled={!hasKey} onClick={() => void act(async () => { await ensureSaved(); return read(""); })}>重新读取模型</button>
         {hasKey && <button onClick={() => void act(async () => { await call("delete_key", { provider: p.id }); return "API Key 已删除"; })}>删除 Key</button>}
         <button className="danger" onClick={remove}>删除服务</button>
       </div>
       {state && <p className={`notice ${state.bad ? "bad" : ""}`} role={state.bad ? "alert" : "status"}>{state.text}</p>}
-      <datalist id={`models-${p.id}`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
     </fieldset>
   );
 }
@@ -137,12 +188,17 @@ export function SettingsView({ boot }: { boot: Boot }) {
   const rule = (i: number, p: Partial<AppRule>) => set({ app_rules: d.app_rules.map((r, n) => (n === i ? { ...r, ...p } : r)) });
   const shown = history.filter((h) => !find || (h.source + h.translation).toLowerCase().includes(find.toLowerCase()));
 
+  const loadModels = async (provider: string) => {
+    const m = await call<string[]>("list_models", { provider });
+    setModels((o) => ({ ...o, [provider]: m }));
+    return m;
+  };
   const route = ([r, label, hint]: (typeof ROUTES)[number]) => {
     const v = d.routes[r];
     const upd = (p: Partial<typeof v>) => set({ routes: { ...d.routes, [r]: { ...v, ...p } } });
     return <div className="row" key={r}><span><b>{label}</b><small>{hint}</small>{tests[r] && <small role="status">{tests[r]}</small>}</span><span className="inline">
-      <Pick label={`${label}用的服务`} value={v.provider} empty="不使用" options={d.providers.map((p) => [p.id, p.name || "未命名"])} onChange={(x) => upd({ provider: x })} />
-      <input aria-label={`${label}模型`} spellCheck={false} placeholder="模型名" list={`models-${v.provider}`} value={v.model} onChange={(e) => upd({ model: e.target.value })} />
+      <Pick label={`${label}用的服务`} value={v.provider} empty="不使用" options={d.providers.map((p) => [p.id, p.name || "未命名"])} onChange={(x) => upd({ provider: x, model: x === v.provider ? v.model : "" })} />
+      <ModelBox key={v.provider} label={`${label}模型`} value={v.model} speech={r === "asr"} disabled={!v.provider} models={models[v.provider]} load={async () => { await ensureSaved(); await loadModels(v.provider); }} onChange={(m) => upd({ model: m })} />
       {r !== "asr" && <button aria-label={`测试${label}模型`} disabled={!v.provider || !v.model || !boot.keys.includes(v.provider)} onClick={() => {
         setTests((t) => ({ ...t, [r]: "测试中…" }));
         void ensureSaved().then(() => call<string>("test_model", { provider: v.provider, model: v.model })).then((x) => setTests((t) => ({ ...t, [r]: x })), (e) => setTests((t) => ({ ...t, [r]: message(e) })));
@@ -168,7 +224,7 @@ export function SettingsView({ boot }: { boot: Boot }) {
         </>}
         {tab === "AI 服务" && <>
           <p className="lead">你翻译的文字只发给这里填写的服务。</p>
-          {d.providers.map((p, i) => <ProviderCard key={p.id} p={p} hasKey={boot.keys.includes(p.id)} models={models[p.id] ?? []} setModels={(m) => setModels((o) => ({ ...o, [p.id]: m }))} ensureSaved={ensureSaved}
+          {d.providers.map((p, i) => <ProviderCard key={p.id} p={p} hasKey={boot.keys.includes(p.id)} load={() => loadModels(p.id)} ensureSaved={ensureSaved}
             change={(n) => set({ providers: d.providers.map((x, k) => (k === i ? n : x)) })} remove={() => set({ providers: d.providers.filter((_, k) => k !== i) })} />)}
           <div className="actions">{PRESETS.map(([name, url]) => <button key={name} onClick={() => {
             const id = crypto.randomUUID();

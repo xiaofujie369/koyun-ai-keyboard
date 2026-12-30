@@ -35,9 +35,9 @@ try {
   const page = (view) => until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(`view=${view}`)), `${view} 窗口`);
   const s = await page("settings"); check(true, "首次启动打开设置");
   await s.getByRole("button", { name: "AI 服务" }).click(); await s.getByRole("button", { name: "添加 Sub2API" }).click();
-  await s.getByLabel("服务地址").fill(base); await s.getByLabel(/API Key/).fill("k-e2e-secret"); await s.getByRole("button", { name: "保存 Key" }).click(); await s.getByText("API Key 已保存").waitFor();
-  await s.getByRole("button", { name: "测试连接并读取模型" }).click(); await s.getByText("有 1 个模型").waitFor(); check(true, "真实请求读取模型列表");
-  await s.getByLabel("翻译模型", { exact: true }).fill("fast"); await s.getByRole("button", { name: "隐私与历史" }).click(); await s.getByLabel(/保存翻译历史/).check(); await s.getByRole("button", { name: "保存", exact: true }).click(); await s.getByText("已保存", { exact: true }).waitFor();
+  await s.getByLabel("服务地址").fill(base); await s.getByLabel(/API Key/).fill("k-e2e-secret"); await s.getByRole("button", { name: "保存并读取模型" }).click();
+  await s.getByText("读到 1 个模型").waitFor(); check(true, "真实请求读取模型列表");
+  await s.getByRole("combobox", { name: "翻译模型", exact: true }).click(); await s.getByRole("option", { name: "fast" }).click(); await s.getByRole("button", { name: "隐私与历史" }).click(); await s.getByLabel(/保存翻译历史/).check(); await s.getByRole("button", { name: "保存", exact: true }).click(); await s.getByText("已保存", { exact: true }).waitFor();
   check(!fs.readdirSync(data).some((f) => fs.readFileSync(path.join(data, f), "utf8").includes("k-e2e-secret")), "磁盘上的设置里没有 Key");
   await s.getByRole("button", { name: "快捷键" }).click(); check(await s.getByRole("alert").count() === 0, "快捷键注册成功", await s.getByRole("alert").allInnerTexts());
 

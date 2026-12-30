@@ -51,7 +51,7 @@ button{font:650 17px inherit;font-family:inherit;background:var(--brand);color:#
 <div><b>120 秒</b><p>一次语音的时长。到时间自动停止并开始翻译，已经说的不会丢。</p></div>
 <div><b>2000 字符</b><p>只在你改用“逐字输入”时限制译文长度。默认的“粘贴”没有这个限制。</p></div></div>
 <p>很长的内容还要看你用的 AI 模型一次能输出多少。模型没写完时会明确提示，不会把半截译文当成完整的。</p></div></div>
-<div class="band" id="install"><div class="in two"><div><h2>安装</h2><ul><li>安装包没有代码签名，Windows 会提示“未知发布者”。点“更多信息”，再点“仍要运行”。</li><li>按 <b>Win + 空格</b> 切到 Koyun 输入法。</li><li>第一次用语音会问你要不要下载识别模型（134 MB），支持中英混说。</li></ul>{{check}}<p><a href="https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/koyun/docs/USAGE.md">完整使用说明</a></p></div>
+<div class="band" id="install"><div class="in two"><div><h2>安装</h2><ul><li>安装包没有代码签名，Windows 会提示“未知发布者”。点“更多信息”，再点“仍要运行”。</li><li>按 <b>Win + 空格</b> 切到 Koyun 输入法。</li><li>要翻译的话，填一次中转站地址和 Key：打开“设置 → AI 服务”，点“保存并读取模型”，再从列表里选一个。可以搜索，也可以手填。</li><li>第一次用语音会问你要不要下载识别模型（134 MB），支持中英混说。</li></ul>{{check}}<p><a href="https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/koyun/docs/USAGE.md">完整使用说明</a></p></div>
 <div><h2>先知道这几件事</h2><ul><li>这是第一批测试版，还没有在每个聊天软件里试过，填不进去请告诉我们。</li><li>翻译需要你自己的 AI 服务：OpenAI，或任何兼容它接口的服务，例如 Sub2API。打字和本机语音不需要。</li><li>以管理员身份运行的程序，译文只能复制，不能直接填入。</li><li>目前只有 Windows 版。</li></ul></div></div></div>
 <div class="band" id="feedback"><div class="in two"><div><h2>哪里不好用，告诉我们</h2><p>写清楚在哪个软件里、按了什么、看到了什么，最容易查出原因。</p><p>请不要写 API Key、密码或聊天内容。也可以在 <a href="https://github.com/xiaofujie369/koyun-ai-keyboard/issues">GitHub</a> 上公开提。</p></div>
 <form id="f"><label>类型<select name="kind">{{kinds}}</select></label><label>在哪个软件里<input name="app" maxlength="80" placeholder="例如 微信 4.0"></label>

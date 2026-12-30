@@ -53,3 +53,6 @@ fieldset .notice { padding: 8px 0 0; font-size: 13px; } details { padding: 8px 0
 .hotkey { text-align: center; }
 article { display: flex; gap: 6px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); } article > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } article p + p { color: var(--accent); }
 .savebar { display: flex; gap: 8px; align-items: center; padding: 10px 28px; border-top: 1px solid var(--line); min-height: 53px; }
+.models { position: relative; display: block; flex: 1; min-width: 180px; } .models input { width: 100%; }
+.models ul { position: absolute; z-index: 5; top: calc(100% + 3px); right: 0; width: max(100%, 300px); max-height: 260px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0004; }
+.models li { padding: 5px 9px; border-radius: 5px; overflow-wrap: anywhere; cursor: default; } .models li[role]:hover, .models li.at { background: var(--bg2); } .models li[aria-selected="true"] { color: var(--accent); font-weight: 600; } .models .tip { color: var(--sub); font-size: 12px; }
