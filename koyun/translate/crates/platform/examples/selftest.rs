@@ -156,9 +156,20 @@ mod imp {
         check(r.is_ok() && win.text() == "Typed 👋👋👋👋👋👋👋👋👋👋 text é", "逐字输入不拆坏表情", format!("{r:?} {:?}", win.text()));
 
         win.clear();
-        let long: String = "The quick brown fox. ".repeat(400);
+        // 8000 个汉字译成英文大约两万多字符。
+        let long: String = "The quick brown fox. ".repeat(1200);
+        let begin = Instant::now();
         let r = insert(&t, long.trim(), false, || {});
-        check(r.is_ok() && win.text() == long.trim(), "8000 字符", format!("{r:?} {}", win.text().len()));
+        check(r == Ok(Outcome::Confirmed) && win.text() == long.trim(), "粘贴两万五千字符的译文", format!("{r:?} {}", win.text().len()));
+        println!("     粘贴用时 {:?}", begin.elapsed());
+        win.clear();
+        let begin = Instant::now();
+        let typed = &long[..2000];
+        let r = insert(&t, typed, true, || {});
+        for _ in 0..200 { if win.text().len() >= typed.len() { break; } sleep(Duration::from_millis(50)); }
+        check(r.is_ok() && win.text() == typed, "逐字输入 2000 字符", format!("{r:?} {}", win.text().len()));
+        check(insert(&t, &long[..2001], true, || {}) == Err(InsertError::TooLongToType) && win.text() == typed, "超过 2000 字符不逐字输入", String::new());
+        println!("     逐字输入用时 {:?}", begin.elapsed());
         clipboard::settle_pending();
 
         // 连续两次粘贴：第二次不能把第一次的译文当成原剪贴板。

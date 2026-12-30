@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { call, installModel, mb, message, translate, useEvent, type Boot, type Kind, type VoiceModel, type VoiceModels } from "./api";
+import { call, chars, installModel, MAX_CHARS, mb, message, translate, useEvent, type Boot, type Kind, type VoiceModel, type VoiceModels } from "./api";
 
 type Job = ReturnType<typeof translate>;
 type Notice = { text: string; bad?: boolean } | null;
@@ -33,6 +33,11 @@ function autoGrow(el: HTMLTextAreaElement | null) {
   el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
 }
 
+function Count({ n }: { n: number }) {
+  if (n <= MAX_CHARS * 0.9) return null;
+  return <p className={`notice ${n > MAX_CHARS ? "bad" : ""}`} role={n > MAX_CHARS ? "alert" : undefined}>{n} / {MAX_CHARS} 字{n > MAX_CHARS && `，超出 ${n - MAX_CHARS} 字，请分几次翻译。`}</p>;
+}
+
 const append = (a: string, b: string) => (a.trim() ? `${a.trimEnd()}\n${b}` : b);
 type Open = { app: string; voice: boolean; password: boolean; elevated: boolean; disabled: boolean; target_lang: string; tone: string };
 
@@ -62,6 +67,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
   const out = useRef<HTMLTextAreaElement>(null);
   const [settled, setSettled] = useState(0);
 
+  const size = chars(source);
   const key = JSON.stringify([source.trim(), lang, tone]);
   const fresh = output !== "" && basis === key && !(busy === "translate" || busy === "polish");
   const ready = s.routes.translate.provider !== "" && s.routes.translate.model !== "" && boot.keys.includes(s.routes.translate.provider);
@@ -73,7 +79,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
   const stop = () => { job.current?.cancel(); job.current = null; };
 
   const run = async (kind: "translate" | "polish", premium = false, text = source, silent = false) => {
-    if (blocked || !text.trim()) return;
+    if (blocked || !text.trim() || chars(text) > MAX_CHARS) return;
     stop();
     const mine = JSON.stringify([text.trim(), lang, tone]);
     const before = output;
@@ -181,9 +187,10 @@ export function InputPanel({ boot }: { boot: Boot }) {
           <select aria-label="语气" value={tone} onChange={(e) => setTone(e.target.value)}>{boot.tones.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></>}>
         {!ready && <p className="notice">还没有配置 AI 服务。<button className="link" onClick={() => void call("open_settings")}>去设置</button></p>}
         {blocked && <p className="notice bad" role="alert">{blocked}</p>}
-        <textarea ref={input} className="source" aria-label="原文" rows={1} maxLength={8000} value={partial ? append(source, partial) : source} readOnly={recording || busy === "asr"} placeholder={recording ? "正在听…" : "用你的语言输入"}
+        <textarea ref={input} className="source" aria-label="原文" rows={1} value={partial ? append(source, partial) : source} readOnly={recording || busy === "asr"} placeholder={recording ? "正在听…" : "用你的语言输入"}
           onCompositionStart={() => { ime.current = true; }} onCompositionEnd={() => { ime.current = false; setSettled((n) => n + 1); }}
           onChange={(e) => { setSource(e.target.value); if (busy === "translate") { stop(); setBusy(null); setOutput(""); } }} />
+        <Count n={size} />
         {need && <p className="notice" role="status">{loading || `第一次用语音要先下载识别模型“${need.title}”（${mb(need.archive_size)}）。之后在本机识别，录音不离开电脑。`}
           {" "}{loading ? <button className="link" onClick={() => void call("voice_model_cancel")}>取消</button> : <button className="link" onClick={() => void download(need)}>下载</button>}</p>}
         <div className="rule" />
@@ -200,7 +207,7 @@ export function InputPanel({ boot }: { boot: Boot }) {
             {s.routes.premium.model && <button disabled={!!busy} onClick={() => void run("translate", true)}>高质量重译</button>}</>}
           {busy === "translate" || busy === "polish" ? <button onClick={() => { stop(); setBusy(null); setOutput(""); }}>停止</button>
             : fresh ? <button className="primary" disabled={!!busy || !!blocked || target?.elevated} title="Ctrl+Enter" onClick={() => void insert()}>填入</button>
-              : <button className="primary" disabled={!source.trim() || !!busy || !!blocked || !ready} title="Ctrl+Enter" onClick={() => void run("translate")}>翻译</button>}
+              : <button className="primary" disabled={!source.trim() || size > MAX_CHARS || !!busy || !!blocked || !ready} title="Ctrl+Enter" onClick={() => void run("translate")}>翻译</button>}
         </footer>
       </Card>
     </div>
@@ -211,6 +218,7 @@ export function ReversePanel({ boot }: { boot: Boot }) {
   const [source, setSource] = useState("");
   const [output, setOutput] = useState("");
   const [lang, setLang] = useState(boot.settings.reverse_lang);
+  const size = chars(source);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const job = useRef<Job | null>(null);
@@ -218,7 +226,7 @@ export function ReversePanel({ boot }: { boot: Boot }) {
   useLayoutEffect(() => autoGrow(input.current), [source]);
   const stop = () => { job.current?.cancel(); job.current = null; setBusy(false); };
   const run = async (text: string, to: string) => {
-    if (!text.trim()) return;
+    if (!text.trim() || chars(text) > MAX_CHARS) return;
     stop(); setBusy(true); setNotice(null); setOutput("");
     const j = translate({ kind: "reverse", text, target_lang: to, tone: "natural" }, (t) => { if (job.current === j) setOutput(t); });
     job.current = j;
@@ -230,7 +238,7 @@ export function ReversePanel({ boot }: { boot: Boot }) {
   useEvent<{ text: string; auto: boolean; lang: string }>("open", (o) => {
     stop(); setOutput(""); setSource(o.text); setLang(o.lang);
     setNotice(!o.text.trim() ? { text: "没有选中文字。可以把外语贴在上面。" } : o.auto ? null : { text: "没有读到选中的文字，这是剪贴板里的内容。确认后再点“翻译”。" });
-    if (o.text.trim() && o.auto) void run(o.text.slice(0, 8000), o.lang); else setTimeout(() => input.current?.focus());
+    if (o.text.trim() && o.auto) void run(o.text, o.lang); else setTimeout(() => input.current?.focus());
   });
   return (
     <div onKeyDown={(e) => {
@@ -240,13 +248,14 @@ export function ReversePanel({ boot }: { boot: Boot }) {
     }}>
       <Card moved={() => {}} onClose={close} title={<><span className="drag">看懂外语</span>
         <select aria-label="译成" value={lang} onChange={(e) => { setLang(e.target.value); if (output) void run(source, e.target.value); }}>{boot.languages.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></>}>
-        <textarea ref={input} className="source small" aria-label="外语原文" rows={1} maxLength={8000} value={source} onChange={(e) => { setSource(e.target.value); setOutput(""); if (busy) stop(); }} placeholder="外语原文" />
+        <textarea ref={input} className="source small" aria-label="外语原文" rows={1} value={source} onChange={(e) => { setSource(e.target.value); setOutput(""); if (busy) stop(); }} placeholder="外语原文" />
+        <Count n={size} />
         <div className="rule" />
         <div className="output read" aria-label="译文" aria-live="polite">{output || <span className="hint">{busy ? "正在翻译…" : "译文"}</span>}</div>
         {notice && <p className={`notice ${notice.bad ? "bad" : ""}`} role={notice.bad ? "alert" : "status"}>{notice.text}</p>}
         <footer><span className="space" />
           {output && !busy && <button onClick={() => void call("copy", { text: output }).then(() => setNotice({ text: "译文已复制" }), (e) => setNotice({ text: message(e), bad: true }))}>复制译文</button>}
-          {busy ? <button onClick={stop}>停止</button> : <button className="primary" title="Ctrl+Enter" disabled={!source.trim()} onClick={() => void run(source, lang)}>翻译</button>}
+          {busy ? <button onClick={stop}>停止</button> : <button className="primary" title="Ctrl+Enter" disabled={!source.trim() || size > MAX_CHARS} onClick={() => void run(source, lang)}>翻译</button>}
         </footer>
       </Card>
     </div>

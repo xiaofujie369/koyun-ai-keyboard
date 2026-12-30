@@ -146,3 +146,15 @@ async fn models_and_speech() {
     let req = log.lock().unwrap()[0].clone();
     assert!(req.contains("/v1/audio/transcriptions") && req.contains("filename=\"speech.wav\"") && req.contains("RIFF"));
 }
+
+#[tokio::test]
+async fn longest_input_and_a_long_answer_arrive_whole() {
+    use koyun_core::translate::{build, Kind, MAX_INPUT_CHARS};
+    let text = "样品周四寄出。大概五天能到".chars().cycle().take(MAX_INPUT_CHARS).collect::<String>();
+    let parts: Vec<_> = (0..1200).map(|_| (0, delta("The quick brown fox. "))).chain([done()]).collect();
+    let (ep, log) = server(vec![sse(parts)]).await;
+    let p = build(Kind::Translate, &text, "en", "natural", "", &[]);
+    let out = api().chat(&ep, &p.messages, &CancellationToken::new(), |_| {}).await.unwrap();
+    assert_eq!(out.trim(), "The quick brown fox. ".repeat(1200).trim());
+    assert!(log.lock().unwrap()[0].contains(&text), "8000 字原文要完整发出");
+}

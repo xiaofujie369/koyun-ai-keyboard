@@ -43,6 +43,9 @@ fn wait_released(limit: Duration) -> bool {
     }
 }
 
+/// 逐字输入的上限（UTF-16 单元）。对方来不及处理时，按键会堆在它的消息队列里，而队列有上限。
+const MAX_TYPED: usize = 2000;
+
 fn type_text(t: &Target, text: &str) -> Result<(), InsertError> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut i = 0;
@@ -75,6 +78,9 @@ pub fn insert(t: &Target, text: &str, typing: bool, before_focus: impl FnOnce())
     let multiline = text.contains('\n');
     if multiline && is_terminal(&t.class) {
         return Err(InsertError::TerminalMultiline);
+    }
+    if typing && !multiline && text.encode_utf16().count() > MAX_TYPED {
+        return Err(InsertError::TooLongToType);
     }
     if !wait_released(Duration::from_secs(3)) {
         return Err(InsertError::System("请松开键盘再试".into()));

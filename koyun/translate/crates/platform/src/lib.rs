@@ -51,6 +51,8 @@ pub enum InsertError {
     Elevated,
     #[error("多行文字填进命令行窗口会直接执行，请用“复制”后自己处理")]
     TerminalMultiline,
+    #[error("译文超过 2000 字符，逐字输入太慢还可能丢字。请点“复制”后粘贴，或在设置里把填入方式改成“粘贴”")]
+    TooLongToType,
     #[error("填入中途窗口被切换，已停止")]
     Interrupted,
     #[error("系统拒绝了操作：{0}")]

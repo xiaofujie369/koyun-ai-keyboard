@@ -113,6 +113,17 @@ async function voice() {
   await t.fire("open", { ...target, voice: true }); await t.page.getByRole("button", { name: "填入" }).waitFor();
   check(await t.src.inputValue() === "说的话" && await t.out.inputValue() === "EN(说的话)" && (await t.calls("insert")).length === 0, "语音识别后自动翻译，不自动填入"); await t.page.close();
 }
+async function limits() {
+  const t = await open("input"); const go = t.page.getByRole("button", { name: "翻译", exact: true });
+  await t.src.fill("字".repeat(8001)); await t.page.getByRole("alert").waitFor(); await t.shot("limit");
+  check((await t.src.inputValue()).length === 8001 && (await t.page.getByRole("alert").innerText()).includes("超出 1 字") && await go.isDisabled(), "超长时不截断，提示字数并禁止翻译");
+  await t.src.press("Control+Enter"); check((await t.calls("translate")).length === 0, "超长时 Ctrl+Enter 也不发送");
+  await t.src.fill("字".repeat(7999) + "👋"); await t.page.getByText("8000 / 8000 字").waitFor(); await go.click(); await t.page.getByRole("button", { name: "填入" }).waitFor();
+  check((await t.calls("translate"))[0].req.text.length === 8001, "正好 8000 字可以翻译，表情算一个字"); await t.page.getByRole("button", { name: "填入" }).click();
+  await t.page.waitForFunction(() => window.calls.some((c) => c[0] === "insert")); check((await t.calls("insert"))[0].text.length === 8005, "长译文完整填入"); await t.page.close();
+  const r = await open("reverse"); await r.fire("open", { text: "x".repeat(9000), auto: true, lang: "zh-CN" }); await r.page.getByText("超出 1000 字").waitFor();
+  check((await r.calls("translate")).length === 0, "选中的外语超长时不偷偷只译前半"); await r.page.close();
+}
 async function localVoice() {
   const t = await open("input"); await t.page.evaluate(() => { window.installed = false; }); await t.src.fill("前文");
   const mic = t.page.getByRole("button", { name: "语音", exact: true });
@@ -154,5 +165,5 @@ async function settingsFlow() {
 }
 async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
 
-await Promise.all([inputFlow, composition, races, refusal, voice, localVoice, voiceSettings, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await Promise.all([inputFlow, composition, races, refusal, limits, voice, localVoice, voiceSettings, reverse, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
 await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

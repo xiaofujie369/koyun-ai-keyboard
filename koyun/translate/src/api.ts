@@ -34,6 +34,10 @@ export function translate(req: { kind: Kind; text: string; target_lang: string; 
   return { done, cancel: () => { live = false; void call("cancel", { id }); } };
 }
 
+/** 与后端 MAX_INPUT_CHARS 一致。按字符数，一个表情算一到几个字。 */
+export const MAX_CHARS = 8000;
+export const chars = (t: string) => [...t.trim()].length;
+
 export const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 /** 下载或从文件安装识别模型。返回 false 表示用户没有选文件。 */
