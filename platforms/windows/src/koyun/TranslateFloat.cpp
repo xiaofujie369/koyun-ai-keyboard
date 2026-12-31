@@ -13,10 +13,12 @@ namespace koyun {
 namespace {
 using msime::windows::VoiceCompositionResult;
 using DpiScope = msime::windows::compat::ThreadDpiScope;
-// 面板的快捷键按这个类名找窗口，发 kToggle 切换；koyun/translate/src-tauri/src/panel.rs 里有同一份。
+// 设置窗口按这个类名找窗口，存完设置后发 kReload；koyun/translate/src-tauri/src/os.rs 里有同一份。
 constexpr wchar_t kClassName[] = L"KoyunTranslateFloat";
 constexpr UINT kToggle = WM_APP + 1;
 constexpr UINT kWake = WM_APP + 2;
+constexpr UINT kReload = WM_APP + 3;
+constexpr int kHotkey = 1;
 constexpr wchar_t kCandidateClass[] = L"MSIME.Client.Preview.Candidates" MSIME_EDITION_NAME_SUFFIX;
 constexpr wchar_t kRegistry[] = L"Software\\Koyun\\Keyboard";
 constexpr wchar_t kRegistryValue[] = L"TranslateMode";
@@ -32,6 +34,8 @@ struct Library {
   using Sink = void (*)(void *, int, const char16_t *, std::size_t);
   int (*translate)(const wchar_t *, std::size_t, const wchar_t *, std::size_t, const void *, Sink, void *) = nullptr;
   void (*remember)(const wchar_t *, std::size_t, const wchar_t *, std::size_t, const wchar_t *, std::size_t) = nullptr;
+  std::uint32_t (*hotkey)() = nullptr;
+  int (*app_disabled)(const wchar_t *, std::size_t) = nullptr;
   Library() {
     wchar_t path[MAX_PATH]{};
     const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -43,6 +47,8 @@ struct Library {
       return;
     translate = reinterpret_cast<decltype(translate)>(reinterpret_cast<void *>(GetProcAddress(module, "koyun_translate")));
     remember = reinterpret_cast<decltype(remember)>(reinterpret_cast<void *>(GetProcAddress(module, "koyun_remember")));
+    hotkey = reinterpret_cast<decltype(hotkey)>(reinterpret_cast<void *>(GetProcAddress(module, "koyun_hotkey")));
+    app_disabled = reinterpret_cast<decltype(app_disabled)>(reinterpret_cast<void *>(GetProcAddress(module, "koyun_app_disabled")));
   }
 };
 const Library &library() {
@@ -87,6 +93,7 @@ TranslateFloat::TranslateFloat(Callbacks callbacks) : callbacks_(std::move(callb
   if (!window_)
     throw std::runtime_error("Translate float window unavailable");
   worker_ = std::thread([this] { work(); });
+  (void)reload_settings();
 }
 
 TranslateFloat::~TranslateFloat() {
@@ -98,8 +105,53 @@ TranslateFloat::~TranslateFloat() {
   wake_.notify_all();
   if (worker_.joinable())
     worker_.join();
-  if (window_)
+  if (window_) {
+    UnregisterHotKey(window_, kHotkey);
     DestroyWindow(window_);
+  }
+}
+
+// 返回 1 表示快捷键可用或没设，2 表示被别的程序占用。
+LRESULT TranslateFloat::reload_settings() {
+  UnregisterHotKey(window_, kHotkey);
+  const std::uint32_t key = library().hotkey ? library().hotkey() : 0;
+  hotkey_ = !key || RegisterHotKey(window_, kHotkey, (key >> 16) | MOD_NOREPEAT, key & 0xFFFF);
+  if (callbacks_.mode_changed)
+    callbacks_.mode_changed();
+  return hotkey_ ? 1 : 2;
+}
+
+std::string TranslateFloat::hotkey_text() const {
+  const std::uint32_t key = hotkey_ && library().hotkey ? library().hotkey() : 0, code = key & 0xFFFF;
+  if (!code)
+    return {};
+  std::string text;
+  for (const auto &[bit, name] : {std::pair{MOD_CONTROL, "Ctrl+"}, std::pair{MOD_ALT, "Alt+"}, std::pair{MOD_SHIFT, "Shift+"}, std::pair{MOD_WIN, "Win+"}})
+    if ((key >> 16) & static_cast<std::uint32_t>(bit))
+      text += name;
+  return text + (code == VK_SPACE ? std::string("空格") : code >= VK_F1 ? "F" + std::to_string(code - VK_F1 + 1) : std::string(1, static_cast<char>(code)));
+}
+
+bool TranslateFloat::app_disabled(std::uint32_t pid) {
+  const auto exe = wide(msime::windows::process_image_base_name(static_cast<DWORD>(pid)).value_or(""));
+  return library().app_disabled && !exe.empty() && library().app_disabled(exe.data(), exe.size()) != 0;
+}
+
+void TranslateFloat::toggle() {
+  set_enabled(!enabled_);
+  if (!enabled_) {
+    notice_ = {L"翻译关", L"打字翻译已关闭"};
+    return;
+  }
+  // 开关总是有反应；开了却用不上的时候，说清楚下一步做什么。
+  DWORD pid = 0;
+  GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+  if (app_disabled(pid))
+    notice_ = {L"翻译开 · 这个程序里已停用", L"打字翻译已打开，这个程序里已停用"};
+  else if (!callbacks_.active())
+    notice_ = {L"翻译开 · 按 Win+空格 切到 Koyun", L"打字翻译已打开，按 Win 加空格切到 Koyun 输入法"};
+  else
+    notice_ = {L"翻译开", L"打字翻译已打开"};
 }
 
 void TranslateFloat::set_enabled(bool on) {
@@ -111,7 +163,7 @@ void TranslateFloat::set_enabled(bool on) {
     callbacks_.mode_changed();
 }
 
-std::optional<bool> TranslateFloat::take_toggled() { return std::exchange(toggled_, std::nullopt); }
+std::optional<TranslateFloat::Notice> TranslateFloat::take_notice() { return std::exchange(notice_, std::nullopt); }
 
 void TranslateFloat::receive(DraftMessage message) {
   {
@@ -205,6 +257,7 @@ void TranslateFloat::reset() {
   translation_.clear();
   message_.clear();
   committing_ = false;
+  pending_.clear();
   sent_.clear();
   hide();
 }
@@ -231,16 +284,21 @@ void TranslateFloat::apply(DraftMessage message, const FocusLease &lease) {
   const bool moved = message.x != draft_.x || message.y != draft_.y;
   lease_ = lease;
   lost_at_ = 0;
+  // 光标挪了或窗口切回来时 TIP 会重发同一句：用户已经按下的 Enter 或点过的那一行还算数，刚才交出去的那份版本号旧了，TIP 没收，要再交一次。
+  if (same && !sent_.empty())
+    pending_ = sent_;
   sent_.clear();
   draft_ = std::move(message);
-  committing_ = commit;
+  committing_ = commit || (same && committing_);
   if (!same) {
+    pending_.clear();
     cancel_job();
     // 旧译文先淡着留在那里，免得窗口忽大忽小；它已经不能填了。
     phase_ = Phase::Waiting;
     message_.clear();
   }
-  due_at_ = partial ? UINT64_MAX : GetTickCount64() + kPause;
+  if (!same || partial)
+    due_at_ = partial ? UINT64_MAX : GetTickCount64() + kPause;
   if (commit && phase_ != Phase::Working && phase_ != Phase::Ready)
     begin(); // 按 Enter 就不等停顿；上次出错时也是重试。
   if (!placed_ || moved)
@@ -293,19 +351,16 @@ void TranslateFloat::drain_updates() {
     show();
 }
 
-void TranslateFloat::deliver(const std::wstring &text) {
-  if (!lease_ || text.empty())
+void TranslateFloat::deliver() {
+  if (!lease_ || pending_.empty())
     return;
-  switch (callbacks_.deliver(*lease_, text, static_cast<wchar_t>(draft_.revision))) {
-  case VoiceCompositionResult::Busy:
+  const auto result = callbacks_.deliver(*lease_, pending_, static_cast<wchar_t>(draft_.revision));
+  if (result == VoiceCompositionResult::Busy)
     return; // 下一轮再试
-  case VoiceCompositionResult::Sent:
-    committing_ = false;
-    sent_ = text;
-    return;
-  default:
-    committing_ = false;
-  }
+  committing_ = false;
+  if (result == VoiceCompositionResult::Sent)
+    sent_ = std::move(pending_);
+  pending_.clear();
 }
 
 void TranslateFloat::tick() noexcept {
@@ -368,6 +423,8 @@ void TranslateFloat::step() {
   } else if (now - lost_at_ > 200) {
     // 切到别的窗口：收起来，也不再填。译文留着，回来时 TIP 会重发草稿。
     committing_ = false;
+    pending_.clear();
+    sent_.clear();
     hide();
     return;
   }
@@ -375,8 +432,9 @@ void TranslateFloat::step() {
     begin();
     show();
   }
-  if (committing_ && phase_ == Phase::Ready)
-    deliver(translation_);
+  if (committing_ && phase_ == Phase::Ready && pending_.empty())
+    pending_ = translation_;
+  deliver();
   // 候选窗开合时让位；它关掉一小会儿没再打开，就回到光标下面。
   if (waiting_since_ || IsWindowVisible(window_)) {
     const auto now_at = window_box(FindWindowW(kCandidateClass, nullptr));
@@ -596,13 +654,12 @@ LRESULT CALLBACK TranslateFloat::procedure(HWND window, UINT message, WPARAM w, 
     return DefWindowProcW(window, message, w, l);
   try {
     switch (message) {
+    case WM_HOTKEY:
     case kToggle:
-      // 光标所在的窗口用的不是这个输入法时返回 0，面板据此打开自己的窗口。
-      if (!self->callbacks_.focus())
-        return 0;
       self->toggle();
-      self->toggled_ = self->enabled_;
       return self->enabled_ ? 2 : 1;
+    case kReload:
+      return self->reload_settings();
     case kWake:
       self->tick();
       return 0;
@@ -611,13 +668,14 @@ LRESULT CALLBACK TranslateFloat::procedure(HWND window, UINT message, WPARAM w, 
     case WM_LBUTTONUP: {
       const float y = static_cast<float>(static_cast<short>(HIWORD(l))) * 96.0f / static_cast<float>(msime::windows::compat::window_dpi(window));
       if (y < self->split_)
-        self->deliver(self->draft_.text);
+        self->pending_ = self->draft_.text;
       else if (self->phase_ == Phase::NeedsSetup)
         self->callbacks_.open_settings();
       else if (self->phase_ == Phase::Ready)
-        self->deliver(self->translation_);
+        self->pending_ = self->translation_;
       else if (self->phase_ == Phase::Failed)
         self->begin();
+      self->deliver();
       return 0;
     }
     case WM_ERASEBKGND:

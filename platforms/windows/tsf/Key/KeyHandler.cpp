@@ -1044,11 +1044,6 @@ HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITf
     if (!_voiceCompositionActive && _DraftCapturing() && _pComposition == nullptr)
     {
         // 说到一半的话显示在浮窗里，不写进应用；说完了和打的字一样进草稿。
-        if (!_DraftHere())
-        {
-            _draftText.clear();
-        }
-        _draftWindow = GetFocus();
         _NoteDraftPoint(ec, pContext);
         _SendDraft(koyun::draft_partial, text);
         return S_OK;

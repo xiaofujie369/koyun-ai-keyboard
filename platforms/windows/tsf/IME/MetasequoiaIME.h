@@ -263,9 +263,11 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
 
     // 译文草稿（Koyun/DraftInput.cpp）。翻译打开时，本来要写进应用的文字都经 _DivertToDraft 攒进草稿，由 Server 的浮窗显示和翻译。
-    bool _DraftHere() const;
-    bool _DraftCapturing() const;
-    WCHAR _DraftLastChar() const;
+    // 每个窗口各有一份草稿；焦点换了就先换成当前窗口的那一份。
+    void _FollowDraftFocus();
+    bool _DraftHere();
+    bool _DraftCapturing();
+    WCHAR _DraftLastChar();
     HRESULT _EmptyCompositionText(TfEditCookie ec);
     bool _DivertToDraft(TfEditCookie ec, _In_ ITfContext *pContext, const WCHAR *text, size_t length);
     bool _ClaimDraftKey(UINT code, WCHAR wch, UINT modifiers, bool windowsKey, bool chinese, bool empty,
@@ -359,7 +361,7 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _TryStepOverPairedPunctuation(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR closing);
     void _NoteKeyForPairedPunctuation(UINT code);
     // 候选上屏的整条文字恰好是一个左半边时要补的右半边，成对补全关闭或宿主被排除时为 0。
-    WCHAR _CandidateCommitPairedClosing(const std::wstring &text) const;
+    WCHAR _CandidateCommitPairedClosing(const std::wstring &text);
     // 补出右半边之后记下这一对，并把光标移回两半之间，与标点键补全走同一条带焦点令牌的路径。
     void _OpenCandidateCommitPair(WCHAR opening, WCHAR closing);
     // 日语空格的回执是导航类时记下：这段组字的转换已经开始，回车改为上屏 Server 高亮的候选。
@@ -391,8 +393,8 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     void _ResetSmartPunctuationHistory();
     // Focus-loss counterpart of the reference's _ClearSmartPunctuationAction: forgets the armed space/revert history and drops a queued repeated-punctuation rewrite, whose Backspace would otherwise land in whatever gains focus next.
     void _ClearSmartPunctuationAction();
-    bool _CanConvertSmartPunctuationSpace() const;
-    bool _CanRevertSmartPunctuation(WCHAR wch) const;
+    bool _CanConvertSmartPunctuationSpace();
+    bool _CanRevertSmartPunctuation(WCHAR wch);
     void _ArmSmartPunctuationSpace(WCHAR chinese, bool autoClosedPair, WCHAR beforeChar);
     void _ClearSmartPunctuationSpace();
     void _ArmSmartPunctuationRevert(WCHAR ascii, WCHAR chinese, WCHAR beforeChar, bool trailingSpace = false);
@@ -815,6 +817,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     ITfRange *_pPredictionAnchor = nullptr;
     std::wstring _draftText;
     HWND _draftWindow = nullptr;
+    std::vector<std::pair<HWND, std::wstring>> _parkedDrafts;
+    // 最近发给 Server 的草稿有字，浮窗可能还开着。
+    bool _draftShown = false;
     POINT _draftPoint = {};
     uint16_t _draftRevision = 0;
     bool _draftBypass = false;

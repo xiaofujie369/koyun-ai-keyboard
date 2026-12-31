@@ -781,7 +781,7 @@ void SessionController::wake_preferences() {
   if (preferences_)
     preferences_->wake();
 }
-bool SessionController::send_tsf_config(const TsfLocalConfig &config) {
+bool SessionController::send_tsf_config(const TsfLocalConfig &config, const std::function<bool(uint32_t)> &translate_disabled) {
   if (input_.on_worker_thread() || active_controller == this)
     throw std::logic_error("Config push cannot reenter controller callbacks");
   if (stopping_)
@@ -792,7 +792,11 @@ bool SessionController::send_tsf_config(const TsfLocalConfig &config) {
     return false;
   bool all_sent = true;
   for (const auto &ticket : tickets) {
-    const auto frames = tsf_config_frames(config, (ticket.capabilities & FanyImeProtocol::OrderedPreferences) != 0);
+    TsfLocalConfig mine = config;
+    // 停用了翻译的程序里照常打字。
+    if (mine.koyun_translate && translate_disabled && translate_disabled(client_pid(ticket)))
+      mine.koyun_translate = false;
+    const auto frames = tsf_config_frames(mine, (ticket.capabilities & FanyImeProtocol::OrderedPreferences) != 0);
     for (const auto &frame : frames) {
       bool sent = false;
       try {

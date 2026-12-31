@@ -99,8 +99,8 @@ public:
   std::vector<PipeTicket> current_tsf_tickets() {
     return transport_->current_tickets();
   }
-  bool send_tsf_config(const TsfLocalConfig &config) {
-    return controller_->send_tsf_config(config);
+  bool send_tsf_config(const TsfLocalConfig &config, const std::function<bool(uint32_t)> &translate_disabled = {}) {
+    return controller_->send_tsf_config(config, translate_disabled);
   }
   bool reset_cache() { return controller_->reset_cache(); }
   void wake_preferences() { controller_->wake_preferences(); }

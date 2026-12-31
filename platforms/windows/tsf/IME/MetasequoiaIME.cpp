@@ -2330,7 +2330,12 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslateModeChanged)
         {
-            Global::KoyunTranslateMode.store(buf.data[0] == L'1', std::memory_order_relaxed);
+            const bool on = buf.data[0] == L'1';
+            if (Global::KoyunTranslateMode.exchange(on, std::memory_order_relaxed) && !on)
+            {
+                // 写到一半关掉翻译：界面线程把没填的中文原样填进应用。
+                PostMessage(pIME->_msgWndHandle, WM_KoyunResendDraft, 0, 0);
+            }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
                  buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslation ||

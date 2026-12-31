@@ -2,7 +2,7 @@
 use crate::settings::Provider;
 use crate::translate::Message;
 use futures_util::StreamExt;
-use reqwest::{header, multipart, Client, Response, StatusCode};
+use reqwest::{header, Client, Response, StatusCode};
 use serde_json::{json, Value};
 use std::net::IpAddr;
 use std::time::Duration;
@@ -333,18 +333,6 @@ impl Api {
         ids.sort();
         ids.dedup();
         Ok(ids)
-    }
-
-    pub async fn transcribe(&self, ep: &Endpoint, wav: Vec<u8>, cancel: &CancellationToken) -> Result<String, Error> {
-        let file = multipart::Part::bytes(wav).file_name("speech.wav").mime_str("audio/wav").map_err(|_| Error::BadResponse)?;
-        let form = multipart::Form::new().text("model", ep.model.clone()).text("response_format", "json").part("file", file);
-        let work = async {
-            let r = self.http.post(format!("{}/audio/transcriptions", ep.base_url)).bearer_auth(&ep.key).multipart(form).timeout(ep.timeout).send().await.map_err(transport)?;
-            let v: Value = serde_json::from_str(&body(checked(r, &ep.key).await?).await?).map_err(|_| Error::BadResponse)?;
-            let t = v.get("text").and_then(Value::as_str).ok_or(Error::BadResponse)?.trim().to_owned();
-            if t.is_empty() { Err(Error::Empty) } else { Ok(t) }
-        };
-        tokio::select! { _ = cancel.cancelled() => Err(Error::Cancelled), r = work => r }
     }
 }
 

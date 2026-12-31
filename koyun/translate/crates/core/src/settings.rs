@@ -65,19 +65,8 @@ impl Route {
 #[serde(default)]
 pub struct Routes {
     pub translate: Route,
-    pub premium: Route,
-    pub writing: Route,
-    pub asr: Route,
     /// 主模型在出字前失败时改用它。留空就不切换。
     pub fallback: Route,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InsertMode {
-    #[default]
-    Paste,
-    Type,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -87,7 +76,6 @@ pub struct AppRule {
     pub exe: String,
     pub target_lang: Option<String>,
     pub tone: Option<String>,
-    pub insert_mode: Option<InsertMode>,
     pub disabled: bool,
 }
 
@@ -103,22 +91,11 @@ pub struct Term {
 #[serde(default)]
 pub struct Hotkeys {
     pub input: String,
-    pub reverse: String,
-    pub voice: String,
 }
 impl Default for Hotkeys {
     fn default() -> Self {
-        Self { input: "Ctrl+Alt+Space".into(), reverse: "Ctrl+Alt+T".into(), voice: "Ctrl+Alt+Y".into() }
+        Self { input: "Ctrl+Alt+Space".into() }
     }
-}
-
-/// 语音识别在哪里进行。默认在本机，录音不离开电脑。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VoiceEngine {
-    #[default]
-    Local,
-    Online,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,25 +104,14 @@ pub struct Settings {
     pub schema: u32,
     pub providers: Vec<Provider>,
     pub routes: Routes,
-    pub voice_engine: VoiceEngine,
-    /// 本机识别模型，留空用默认的。
-    pub voice_model: String,
     pub target_lang: String,
-    pub reverse_lang: String,
     pub tone: String,
     pub custom_prompt: String,
-    /// 停止输入后自动翻译。默认关闭：每次停顿都会发送一次请求。
-    pub realtime: bool,
-    pub insert_mode: InsertMode,
     pub hotkeys: Hotkeys,
-    /// 暂停全部快捷键，托盘菜单可切换。
-    pub paused: bool,
     pub theme: String,
-    pub opacity: u8,
     pub history_enabled: bool,
     pub app_rules: Vec<AppRule>,
     pub glossary: Vec<Term>,
-    pub panel_position: Option<(i32, i32)>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -153,22 +119,14 @@ impl Default for Settings {
             schema: 1,
             providers: vec![],
             routes: Routes::default(),
-            voice_engine: VoiceEngine::Local,
-            voice_model: String::new(),
             target_lang: "en".into(),
-            reverse_lang: "zh-CN".into(),
             tone: "natural".into(),
             custom_prompt: String::new(),
-            realtime: false,
-            insert_mode: InsertMode::Paste,
             hotkeys: Hotkeys::default(),
-            paused: false,
             theme: "system".into(),
-            opacity: 100,
             history_enabled: false,
             app_rules: vec![],
             glossary: vec![],
-            panel_position: None,
         }
     }
 }
@@ -177,7 +135,6 @@ impl Default for Settings {
 pub struct Effective {
     pub target_lang: String,
     pub tone: String,
-    pub insert_mode: InsertMode,
     pub disabled: bool,
 }
 
@@ -185,12 +142,8 @@ impl Settings {
     /// 清理来自界面或磁盘的值，返回给用户看的第一处错误。
     pub fn validate(&mut self) -> Result<(), String> {
         self.schema = 1;
-        self.opacity = self.opacity.clamp(40, 100);
         if !LANGUAGES.iter().any(|l| l.0 == self.target_lang) {
             self.target_lang = "en".into();
-        }
-        if !LANGUAGES.iter().any(|l| l.0 == self.reverse_lang) {
-            self.reverse_lang = "zh-CN".into();
         }
         if !TONES.iter().any(|t| t.0 == self.tone) {
             self.tone = "natural".into();
@@ -206,7 +159,7 @@ impl Settings {
             p.base_url = crate::provider::normalize_base_url(&p.base_url).map_err(|e| format!("{}：{e}", if p.name.is_empty() { "未命名服务" } else { &p.name }))?;
             p.timeout_secs = p.timeout_secs.clamp(5, 300);
         }
-        for r in [&mut self.routes.translate, &mut self.routes.premium, &mut self.routes.writing, &mut self.routes.asr, &mut self.routes.fallback] {
+        for r in [&mut self.routes.translate, &mut self.routes.fallback] {
             r.model = r.model.trim().to_owned();
             if !ids.contains(&r.provider) {
                 r.provider.clear();
@@ -221,10 +174,6 @@ impl Settings {
         for r in &mut self.app_rules {
             r.exe = r.exe.trim().to_owned();
         }
-        let h = &self.hotkeys;
-        if [&h.input, &h.reverse, &h.voice].iter().enumerate().any(|(i, a)| !a.is_empty() && [&h.input, &h.reverse, &h.voice][i + 1..].contains(a)) {
-            return Err("两个功能用了同一组快捷键".into());
-        }
         Ok(())
     }
 
@@ -233,7 +182,6 @@ impl Settings {
         Effective {
             target_lang: rule.and_then(|r| r.target_lang.clone()).unwrap_or_else(|| self.target_lang.clone()),
             tone: rule.and_then(|r| r.tone.clone()).unwrap_or_else(|| self.tone.clone()),
-            insert_mode: rule.and_then(|r| r.insert_mode).unwrap_or(self.insert_mode),
             disabled: rule.is_some_and(|r| r.disabled),
         }
     }
@@ -260,23 +208,21 @@ mod tests {
 
     #[test]
     fn validation_repairs_and_rejects() {
-        let mut s = Settings { target_lang: "xx".into(), opacity: 3, ..Default::default() };
+        let mut s = Settings { target_lang: "xx".into(), ..Default::default() };
         s.routes.translate = Route { provider: "gone".into(), model: " m ".into() };
         s.validate().unwrap();
-        assert_eq!((s.target_lang.as_str(), s.opacity, s.routes.translate.is_set()), ("en", 40, false));
-        s.hotkeys.voice = s.hotkeys.input.clone();
-        assert!(s.validate().is_err());
+        assert_eq!((s.target_lang.as_str(), s.routes.translate.is_set()), ("en", false));
     }
 
     #[test]
     fn privacy_defaults() {
         let s = Settings::default();
-        assert!(!s.history_enabled && !s.realtime && s.providers.is_empty());
+        assert!(!s.history_enabled && s.providers.is_empty());
     }
 
     #[test]
     fn old_or_partial_files_load() {
-        let s: Settings = serde_json::from_str(r#"{"target_lang":"de","unknown":1}"#).unwrap();
+        let s: Settings = serde_json::from_str(r#"{"target_lang":"de","voice_engine":"local","hotkeys":{"input":"Ctrl+Alt+Space","voice":"Ctrl+Alt+Y"}}"#).unwrap();
         assert_eq!((s.target_lang.as_str(), s.hotkeys.input.as_str()), ("de", "Ctrl+Alt+Space"));
     }
 }

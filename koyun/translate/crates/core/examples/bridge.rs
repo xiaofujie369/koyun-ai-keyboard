@@ -1,5 +1,5 @@
-//! 录教程用：标准输入每行一个 {id,cmd,url,key,model,kind,text,to,tone}，标准输出逐行回 {id,partial} 或 {id,ok|err}。
-use koyun_core::{provider::*, translate::{self, Kind}};
+//! 录教程用：标准输入每行一个 {id,cmd,url,key,model,text,to,tone}，标准输出逐行回 {id,partial} 或 {id,ok|err}。
+use koyun_core::{provider::*, translate};
 use std::{io::BufRead, time::Duration};
 use tokio_util::sync::CancellationToken;
 
@@ -14,8 +14,7 @@ async fn main() {
             if s("cmd") == "models" {
                 return Ok(serde_json::json!(api.models(&ep).await?));
             }
-            let kind: Kind = serde_json::from_value(v["kind"].clone()).unwrap();
-            let p = translate::build(kind, &s("text"), &s("to"), &s("tone"), "", &[]);
+            let p = translate::build(&s("text"), &s("to"), &s("tone"), "", &[]);
             let out = api.chat(&ep, &p.messages, &CancellationToken::new(), |t| println!("{}", serde_json::json!({"id": v["id"], "partial": p.protected.restore(t).0}))).await?;
             Ok::<_, Error>(serde_json::json!(p.protected.restore(&translate::clean(&out, &s("text"))).0))
         }.await;

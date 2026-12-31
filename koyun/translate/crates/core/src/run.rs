@@ -1,8 +1,8 @@
-//! 从设置到译文的完整一次：选模型、备用模型、占位符没保住时再译一次。面板和输入法共用。
+//! 从设置到译文的完整一次：选模型、备用模型、占位符没保住时再译一次。
 use crate::{
     provider::{origin, Api, Endpoint, Error},
     settings::{Route, Settings},
-    translate::{self, Kind, Message},
+    translate::{self, Message},
 };
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,11 +12,9 @@ use tokio_util::sync::CancellationToken;
 pub type Keys<'a> = &'a (dyn Fn(&str, &str) -> Option<String> + Send + Sync);
 
 pub struct Job<'a> {
-    pub kind: Kind,
     pub text: &'a str,
     pub target_lang: &'a str,
     pub tone: &'a str,
-    pub premium: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -39,13 +37,9 @@ pub fn endpoint(s: &Settings, r: &Route, keys: Keys) -> Result<Endpoint, Error> 
 /// `on_text` 每次收到到目前为止的译文，已经还原占位符、去掉思考过程。
 pub async fn run(api: &Api, s: &Settings, keys: Keys<'_>, job: Job<'_>, cancel: &CancellationToken, on_text: impl Fn(String)) -> Result<Translation, Error> {
     let r = &s.routes;
-    let route = match job.kind {
-        Kind::Polish if r.writing.is_set() => &r.writing,
-        _ if job.premium && r.premium.is_set() => &r.premium,
-        _ => &r.translate,
-    };
+    let route = &r.translate;
     let mut ep = endpoint(s, route, keys)?;
-    let mut p = translate::build(job.kind, job.text, job.target_lang, job.tone, &s.custom_prompt, &s.glossary);
+    let mut p = translate::build(job.text, job.target_lang, job.tone, &s.custom_prompt, &s.glossary);
     let mut round = 0;
     loop {
         let shown = AtomicBool::new(false);

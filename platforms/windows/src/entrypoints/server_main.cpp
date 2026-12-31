@@ -46,6 +46,7 @@
 #include "InputModeHudWindow.h"
 #include "InputModeHudTarget.h"
 #include "InputStateHudFeedback.h"
+#include "koyun/KoyunMenu.h"
 #include "koyun/TranslateFloat.h"
 #include "TypingEffectOverlay.h"
 #include "TypingFeedbackPreference.h"
@@ -641,9 +642,8 @@ std::string running_scheme(
           preferences.value("last_chinese_scheme", std::string("quanpin")),
           installed)));
 }
-// 托盘主题页选中的主题，通过带版本的存储写进 global_theme，和 macOS 输入菜单的 selectGlobalTheme: 一样只换这一项；自定义主题的底色和皮肤包留给设置页。已经是这个主题时不写。
-bool store_global_theme(const std::filesystem::path &directory,
-                        const std::string &theme) {
+// Koyun 的默认样子：候选横排，和多数人用惯的一样。每台电脑只写一次，之后用户怎么改就怎么算。
+bool store_koyun_defaults(const std::filesystem::path &directory) {
   try {
     const auto root = directory.u8string();
     auto loaded = msime::host_api::own_string(msime_client_load_preferences(
@@ -656,10 +656,7 @@ bool store_global_theme(const std::filesystem::path &directory,
     auto snapshot = response.at("value");
     const auto revision = snapshot.at("revision").get<uint64_t>();
     auto &preferences = snapshot.at("preferences");
-    if (preferences.contains("global_theme") &&
-        preferences.at("global_theme") == theme)
-      return true;
-    preferences["global_theme"] = theme;
+    preferences["candidate_layout"] = "horizontal";
     const auto serialized = snapshot.dump();
     auto saved = msime::host_api::own_string(msime_client_save_preferences(
         reinterpret_cast<const uint8_t *>(root.data()), root.size(), revision,
@@ -1658,16 +1655,16 @@ int wmain(int argc, wchar_t **argv) {
             }))
       throw std::runtime_error("Voice overlay unavailable");
     startup_stage = "voice_session";
-    // Koyun 翻译面板（设置、看懂外语）与 Server 同目录；文件缺失时返回 false。
-    const auto launch_koyun_translate = [](const wchar_t *argument) {
+    // Koyun 设置窗口与 Server 同目录；文件缺失时返回 false。
+    const auto launch_koyun_settings = [] {
       wchar_t module[MAX_PATH]{};
       const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
       if (length == 0 || length >= MAX_PATH)
         return false;
       const auto executable = std::filesystem::path(module).parent_path() / L"KoyunTranslate.exe";
-      // 前台权交给面板，否则 Windows 不让它把自己的窗口放到最前。
+      // 前台权交给它，否则 Windows 不让它把自己的窗口放到最前。
       AllowSetForegroundWindow(ASFW_ANY);
-      std::wstring command_line = L"\"" + executable.wstring() + L"\" " + argument;
+      std::wstring command_line = L"\"" + executable.wstring() + L"\"";
       STARTUPINFOW startup{};
       startup.cb = sizeof(startup);
       PROCESS_INFORMATION process{};
@@ -1687,10 +1684,11 @@ int wmain(int argc, wchar_t **argv) {
             return view ? std::optional<FocusLease>(view->lease) : std::nullopt;
           },
           [&server](const FocusLease &lease) { return server.focus_current(lease); },
+          [&server] { return server.mode_active(); },
           [&server](const FocusLease &lease, std::wstring_view text, wchar_t revision) {
             return server.send_voice_composition(lease, FanyImeWorkerReplyType::KoyunTranslation, text, revision);
           },
-          [launch_koyun_translate] { (void)launch_koyun_translate(L"--settings"); },
+          [launch_koyun_settings] { (void)launch_koyun_settings(); },
           [tsf_config_revision] { tsf_config_revision->mark_changed(); },
           [&diagnostic_log](const std::string &line) { diagnostic_log.server(line); }});
       tsf_config_revision->mark_changed();
@@ -1749,8 +1747,9 @@ int wmain(int argc, wchar_t **argv) {
         },
         // 钩子在自己的线程上问。mode_view() 遇到锁忙也返回空，录音中当成「输入法不在」会把听写取消掉，所以录音中再用 mode_active() 分清是忙还是真的不在。
         [&, session = voice.get()] {
-          return server.mode_view().has_value() ||
-                 (session->recording() && server.mode_active());
+          // 这一版只做键盘输入：不听语音快捷键，绝不打开麦克风。
+          (void)session;
+          return false;
         });
     CloudClipboardAutoSync cloud_clipboard(
         config.state_root, production ? anonymous_account_directory() : config.state_root);
@@ -1770,8 +1769,8 @@ int wmain(int argc, wchar_t **argv) {
     // start leaves it inert rather than taking the IME down with it. Failing
     // here used to cost the user all text input because a message-only window
     // or a class registration failed.
-    if (!clipboard_monitor.start())
-      notice("Clipboard history unavailable; continuing without it");
+    // Koyun：没有剪贴板面板，不监听也不保存剪贴板。
+    (void)clipboard_monitor;
     AccountDictionarySyncWorker account_dictionary_sync;
     CandidateClickWorker clicks([&](const CandidateClick &click) {
       if (click.action == CandidateAction::Select) {
@@ -2038,8 +2037,7 @@ int wmain(int argc, wchar_t **argv) {
     // 共享偏好里的切换输入方案、手写、语音按钮和 logo 开关不在启动配置里。第一份偏好快照要等偏好监视器发布，这里先按已经读到的偏好画，免得工具栏先以旧的按钮组出现、随即变宽。
     if (auto settings =
             floating_toolbar_settings(prepared.at("value").at("preferences"))) {
-      settings->translate = translate_float != nullptr;
-      toolbar.set_settings(*settings);
+      toolbar.set_settings(koyun::toolbar_settings(*settings, translate_float != nullptr));
     }
     // 生产 Server 的位置记在状态目录的单独文件里（FloatingToolbarPosition.h），预览实例仍写在自己的配置文件里。
     const auto toolbar_position_path = config.state_root / floating_toolbar_position_file;
@@ -2083,19 +2081,23 @@ int wmain(int argc, wchar_t **argv) {
     });
     const ShellLaunchContext shell_context =
         server_shell_context(config.state_root, config_path, production);
-    if (production)
-      (void)launch_koyun_translate(L"--background");
     const auto launch_shell = [&](const ShellSurfaceRequest &request) {
+      // 设置窗口是 Koyun 自己的；上游的面板不随包安装。
+      if (request.panel.empty())
+        return launch_koyun_settings();
       const auto executable =
           shell_executable(shell_directory, configured_shell, request);
       return executable && launch_shell_surface(*executable, request, shell_context);
     };
-    // 首次准备运行配置后立即打开设置首页。安装器只负责安装文件和启动 Server，
-    // 如果这里不接上，Windows 用户必须自己从开始菜单找到设置窗口，输入法的首次设置
-    // 就没有完成闭环。设置窗口顶部会继续显示“去添加/设为默认”的状态卡；已有状态的
-    // Server 启动（包括 TSF 按需拉起）不重复打扰用户。
-    if (prepared_now && settings_request)
-      (void)launch_shell(*settings_request);
+    // 第一次用时打开设置：没填 AI 服务就翻译不了。以后启动不打扰。
+    if (production) {
+      std::error_code error;
+      const auto marker = config.state_root / L"koyun-defaults-1";
+      if (!std::filesystem::exists(marker, error) && store_koyun_defaults(config.state_root))
+        std::ofstream(marker).put('1');
+      if (prepared_now)
+        (void)launch_koyun_settings();
+    }
     // 表情和屏幕键盘先打开原生面板宿主。宿主文件缺失或进程创建失败时，打开系统表情面板（Win+.）或屏幕键盘（osk.exe）。
     const auto open_emoji = [&] {
       const auto request = shell_surface_request(TrayMenuCommand::OpenEmojiPanel);
@@ -2108,7 +2110,7 @@ int wmain(int argc, wchar_t **argv) {
     toolbar.set_character_set_action([&] {
       (void)character_set_clicks.submit(CharacterSetClick{{}, reinterpret_cast<uintptr_t>(GetForegroundWindow())});
     });
-    toolbar.set_shell_available(settings_shell.has_value(), handwriting_available);
+    toolbar.set_shell_available(true, false);
     toolbar.set_settings_action([&] {
       const auto request = shell_surface_request(TrayMenuCommand::OpenSettings);
       if (request) (void)launch_shell(*request);
@@ -2127,7 +2129,7 @@ int wmain(int argc, wchar_t **argv) {
     menu_capabilities.handwriting_panel = handwriting_available;
     menu_capabilities.keyboard_panel = true;
     menu_capabilities.voice_input = true;
-    menu_capabilities.settings = settings_shell.has_value();
+    menu_capabilities.settings = true;
     menu_capabilities.cloud_clipboard = cloud_clipboard_available;
     menu_capabilities.cloud_dictionary = cloud_dictionary_request &&
         shell_executable(shell_directory, {}, *cloud_dictionary_request).has_value();
@@ -2226,7 +2228,7 @@ int wmain(int argc, wchar_t **argv) {
             return open_web_page(toolbar_website_url);
           // Koyun 翻译面板：单实例，已在后台时由它自己呼出窗口。
           if (command == TrayMenuCommand::OpenPromotion)
-            return launch_koyun_translate(L"--settings");
+            return launch_koyun_settings();
           // 繁体输出和工具栏的简繁按钮、Ctrl+Shift+F 走同一个工作线程，翻转存储的 traditional_chinese_output。
           if (command == TrayMenuCommand::ToggleTraditionalOutput)
             return character_set_clicks.submit(CharacterSetClick{{}, command_foreground});
@@ -2289,30 +2291,17 @@ int wmain(int argc, wchar_t **argv) {
           state.themes = theme_rows;
           return state;
     };
-    // 托盘卡片另外带上今日待复习：只有卡片列「背单词」一行，悬浮工具栏的方案菜单也取 tray_state，不必为它读进度。候选窗开着就是在组字，这时不读也不列。
-    const auto tray_card_state = [&] {
-          auto state = tray_state();
-          const auto shown = server.candidate_view();
-          state.composing = shown && shown->visible;
-          if (!state.composing && menu_capabilities.vocabulary_panel)
-            state.vocabulary_due = vocabulary_due_count(config.state_root, shell_directory);
-          return state;
-    };
     startup_stage = "tray_menu";
-    TrayMenuWindow tray(menu_capabilities, tray_command, tray_card_state);
-    // 主题页的一行写存储的 global_theme；偏好监视器随后把新主题发布给候选窗、工具栏和这张卡片。只接受目录里有的主题。
-    tray.set_theme_action([&](const std::string &theme) {
-      const bool listed = std::any_of(
-          theme_rows.begin(), theme_rows.end(),
-          [&](const TrayMenuTheme &row) { return row.id == theme; });
-      return listed && store_global_theme(config.state_root, theme);
-    });
+    const auto koyun_menu = [&] {
+      return koyun::menu_items(menu_capabilities.product_name, tray_state(), translate_float ? translate_float->hotkey_text() : std::string(), translate_float != nullptr);
+    };
+    TrayMenuWindow tray(koyun_menu, tray_command);
     // 悬浮工具栏的两个弹出菜单，画法与托盘卡片相同。方案菜单只放「输入方案」那一组行，缺词典跑不起来的方案不列出，与 macOS 工具栏的方案菜单一样；右键菜单是 macOS 设置按钮的实用菜单。
     TrayMenuWindow scheme_menu(
         [&] { return tray_menu_scheme_items(menu_capabilities, tray_state(), true); },
         tray_command);
     TrayMenuWindow utility_menu(
-        [&] { return toolbar_utility_menu_items(menu_capabilities); }, tray_command);
+        koyun_menu, tray_command);
     // 弹出菜单和托盘卡片一样不抢焦点，靠下面的循环轮询指针决定何时收起（tray_menu_dismissal）。`dismissed_at` 记下轮询收起它的时刻：在打开它的按钮上再按一下时，按下那一刻轮询已经把它收起，松开时不应当又把它打开。
     struct ToolbarPopup {
       TrayMenuWindow &menu;
@@ -2781,8 +2770,7 @@ int wmain(int argc, wchar_t **argv) {
       // The settings page may have published a new value since the last pass.
       toolbar_visible = toolbar_enabled->load(std::memory_order_acquire);
       if (auto settings = toolbar_settings->take()) {
-        settings->translate = translate_float != nullptr;
-        toolbar.set_settings(*settings);
+        toolbar.set_settings(koyun::toolbar_settings(*settings, translate_float != nullptr));
       }
       toolbar.set_translate(translate_float && translate_float->enabled());
       if (mode_hud)
@@ -2830,7 +2818,7 @@ int wmain(int argc, wchar_t **argv) {
           pending = *tsf_config;
         }
         pending.koyun_translate = translate_float && translate_float->enabled();
-        if (server.send_tsf_config(pending) &&
+        if (server.send_tsf_config(pending, koyun::TranslateFloat::app_disabled) &&
             tsf_config_revision->is_current(current_tsf_config_revision))
           tsf_config_delivery.mark_sent(current_tsf_config_revision, current_tsf_tickets);
       }
@@ -2871,8 +2859,8 @@ int wmain(int argc, wchar_t **argv) {
           feedback = hud_feedback.take(view ? std::optional<FocusLease>(view->lease) : std::nullopt,
                                        reinterpret_cast<uintptr_t>(foreground));
         if (translate_float)
-          if (const auto on = translate_float->take_toggled())
-            feedback = InputStateHudText{*on ? L"翻译开" : L"翻译关", *on ? L"打字翻译已打开" : L"打字翻译已关闭", true};
+          if (auto told = translate_float->take_notice())
+            feedback = InputStateHudText{std::move(told->text), std::move(told->announcement), true};
         const bool language_switch = !feedback && decision.user_changed && view && view->chinese;
         if (language_switch) {
           std::lock_guard lock(*tray_preferences_mutex);

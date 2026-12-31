@@ -1,5 +1,5 @@
-//! `koyun_translate.dll`：输入法的 Server 用它翻译浮窗里的句子。设置、API Key 和翻译面板是同一份。
-use koyun_core::{provider::{Api, Error}, run, settings::{Settings, LANGUAGES}, store::{HistoryItem, Store}, translate::Kind};
+//! `koyun_translate.dll`：输入法的 Server 用它翻译浮窗里的句子。设置和 API Key 由设置窗口写。
+use koyun_core::{provider::{Api, Error}, run, settings::{Settings, LANGUAGES}, store::{HistoryItem, Store}};
 use std::{ffi::c_void, panic::{catch_unwind, AssertUnwindSafe}, path::PathBuf, slice, sync::{atomic::{AtomicI32, Ordering}, OnceLock}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio_util::sync::CancellationToken;
 
@@ -54,7 +54,7 @@ fn translate(settings: &Settings, exe: &str, text: &str, cancel: &AtomicI32, emi
         return FAILED;
     };
     let token = CancellationToken::new();
-    let job = run::Job { kind: Kind::Translate, text, target_lang: &rule.target_lang, tone: &rule.tone, premium: false };
+    let job = run::Job { text, target_lang: &rule.target_lang, tone: &rule.tone };
     let result = rt.block_on(async {
         let work = run::run(api, settings, &key, job, &token, |t| emit(PARTIAL, &t));
         tokio::pin!(work);
@@ -110,6 +110,40 @@ pub unsafe extern "C" fn koyun_translate(exe: *const u16, exe_len: usize, text: 
     })
 }
 
+/// 翻译开关的快捷键：高 16 位是 RegisterHotKey 的修饰键，低 16 位是虚拟键码；0 表示用户没设。
+#[no_mangle]
+pub extern "C" fn koyun_hotkey() -> u32 {
+    catch_unwind(|| store().and_then(|s| hotkey(&s.load_settings().hotkeys.input)).unwrap_or(0)).unwrap_or(0)
+}
+
+/// `Ctrl+Alt+Space` 这样的写法，和设置页录下来的一致。
+fn hotkey(combo: &str) -> Option<u32> {
+    let (mut mods, mut key) = (0u32, 0u32);
+    for part in combo.split('+').map(str::trim) {
+        match part {
+            "Alt" => mods |= 1,
+            "Ctrl" => mods |= 2,
+            "Shift" => mods |= 4,
+            "Super" => mods |= 8,
+            _ if key != 0 => return None,
+            "Space" => key = 0x20,
+            p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphanumeric() => key = p.as_bytes()[0].to_ascii_uppercase() as u32,
+            p => key = p.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=24).contains(n))? + 0x6F,
+        }
+    }
+    (key >= 0x70 || (key != 0 && mods & !4 != 0)).then_some(mods << 16 | key)
+}
+
+/// 用户是否在应用规则里停用了这个程序：停用的程序里照常打字，不进浮窗。
+///
+/// # Safety
+/// 同 [`koyun_translate`]。
+#[no_mangle]
+pub unsafe extern "C" fn koyun_app_disabled(exe: *const u16, exe_len: usize) -> i32 {
+    let exe = utf16(exe, exe_len);
+    catch_unwind(|| store().is_some_and(|s| s.load_settings().for_app(&exe).disabled) as i32).unwrap_or(0)
+}
+
 /// 译文填进应用之后调用；用户没打开历史时什么也不记。
 ///
 /// # Safety
@@ -126,4 +160,15 @@ pub unsafe extern "C" fn koyun_remember(exe: *const u16, exe_len: usize, source:
             let _ = store.add_history(HistoryItem { id: 0, time, source, translation, target_lang, app, favorite: false });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hotkeys() {
+        for (text, want) in [("Ctrl+Alt+Space", Some(0x3_0020)), ("Ctrl+Shift+J", Some(0x6_004A)), ("F8", Some(0x77)), ("Super+1", Some(0x8_0031)),
+                             ("", None), ("J", None), ("Shift+J", None), ("Ctrl+", None), ("Ctrl+J+K", None), ("Ctrl+F25", None)] {
+            assert_eq!(super::hotkey(text), want, "{text}");
+        }
+    }
 }

@@ -6,14 +6,48 @@
 #include "Ipc.h"
 #include "DraftSender.h"
 #include "../../common/KoyunDraft.h"
+#include <algorithm>
 
-bool CMetasequoiaIME::_DraftHere() const
+void CMetasequoiaIME::_FollowDraftFocus()
 {
     // 浏览器几乎每次编辑都会换一个 ITfDocumentMgr，所以按焦点窗口认草稿属于谁。
+    const HWND focus = GetFocus();
+    if (focus == nullptr || focus == _draftWindow)
+    {
+        return;
+    }
+    constexpr size_t maxParked = 16;
+    _parkedDrafts.erase(std::remove_if(_parkedDrafts.begin(), _parkedDrafts.end(),
+                                       [](const auto &draft) { return !IsWindow(draft.first); }),
+                        _parkedDrafts.end());
+    if (!_draftText.empty() && IsWindow(_draftWindow))
+    {
+        if (_parkedDrafts.size() >= maxParked)
+        {
+            _parkedDrafts.erase(_parkedDrafts.begin());
+        }
+        _parkedDrafts.emplace_back(_draftWindow, std::move(_draftText));
+    }
+    _draftText.clear();
+    _draftWindow = focus;
+    // 正在路上的译文属于原来那个窗口，换号让它作废。
+    _draftRevision = koyun::next_revision(_draftRevision);
+    const auto mine = std::find_if(_parkedDrafts.begin(), _parkedDrafts.end(),
+                                   [focus](const auto &draft) { return draft.first == focus; });
+    if (mine != _parkedDrafts.end())
+    {
+        _draftText = std::move(mine->second);
+        _parkedDrafts.erase(mine);
+    }
+}
+
+bool CMetasequoiaIME::_DraftHere()
+{
+    _FollowDraftFocus();
     return !_draftText.empty() && _draftWindow == GetFocus();
 }
 
-bool CMetasequoiaIME::_DraftCapturing() const
+bool CMetasequoiaIME::_DraftCapturing()
 {
     if (_draftBypass)
     {
@@ -28,7 +62,7 @@ bool CMetasequoiaIME::_DraftCapturing() const
            !_serverUnavailableFallbackActive && !Global::IsUiLessMode();
 }
 
-WCHAR CMetasequoiaIME::_DraftLastChar() const
+WCHAR CMetasequoiaIME::_DraftLastChar()
 {
     return _DraftHere() ? _draftText.back() : L'\0';
 }
@@ -50,14 +84,36 @@ void CMetasequoiaIME::_SendDraft(uint32_t flags, const std::wstring &tail)
                               std::to_wstring(message.revision) + L" flags=" + std::to_wstring(flags) + L" units=" +
                               std::to_wstring(message.text.size()));
     }
+    _draftShown = !message.text.empty();
     QueueKoyunDraft(std::move(message));
 }
 
 void CMetasequoiaIME::_ResendDraft()
 {
-    if (_DraftHere())
+    if (!_DraftHere())
     {
-        _SendDraft(0);
+        // 同一个程序里换了输入框，焦点会话没变，Server 不知道要收起浮窗。
+        if (_draftShown && GetFocus() != nullptr)
+        {
+            _SendDraft(0);
+        }
+        return;
+    }
+    // 光标可能已经在别处，要在编辑会话里重新量；顺便处理“写到一半关掉翻译”。
+    ITfDocumentMgr *document = nullptr;
+    ITfContext *context = nullptr;
+    if (_pThreadMgr && SUCCEEDED(_pThreadMgr->GetFocus(&document)) && document)
+    {
+        if (SUCCEEDED(document->GetTop(&context)) && context)
+        {
+            _KEYSTROKE_STATE state;
+            state.Category = CATEGORY_COMPOSING;
+            state.Function = FUNCTION_KOYUN_DRAFT;
+            _InvokeKeyHandler(context, 0, 0, 0, state, FANY_IME_UNSOLICITED_REQUEST_ID, L"", 0,
+                              _CaptureCompositionEpoch(), _CaptureFocusSessionToken());
+            context->Release();
+        }
+        document->Release();
     }
 }
 
@@ -66,10 +122,6 @@ bool CMetasequoiaIME::_DivertToDraft(TfEditCookie ec, _In_ ITfContext *pContext,
     if (text == nullptr || length == 0 || !_DraftCapturing())
     {
         return false;
-    }
-    if (!_draftText.empty() && !_DraftHere())
-    {
-        _draftText.clear();
     }
     // 拼音占着的位置清空；清不掉就不拦，免得拼音留在应用里、中文又进了草稿。
     if (_pComposition != nullptr && FAILED(_EmptyCompositionText(ec)))
@@ -82,9 +134,13 @@ bool CMetasequoiaIME::_DivertToDraft(TfEditCookie ec, _In_ ITfContext *pContext,
         MessageBeep(MB_OK);
     }
     _draftText += added;
-    _draftWindow = GetFocus();
     _NoteDraftPoint(ec, pContext);
     _SendDraft(0);
+    if (!Global::KoyunTranslateMode.load(std::memory_order_relaxed))
+    {
+        // 拼音打到一半时关掉了翻译：选完字就整句填回应用。
+        PostMessage(_msgWndHandle, WM_KoyunResendDraft, 0, 0);
+    }
     return true;
 }
 
@@ -117,6 +173,21 @@ HRESULT CMetasequoiaIME::_HandleDraftKey(TfEditCookie ec, _In_ ITfContext *pCont
     // 排队时以为组字已经结束、轮到它时还没有：什么也不做，不能把这个键漏给应用。
     if (_IsComposing())
     {
+        return S_OK;
+    }
+    if (code == 0 && wch == 0)
+    {
+        // _ResendDraft：回到这个窗口，或者翻译刚被关掉。
+        if (!_DraftHere())
+        {
+            return S_OK;
+        }
+        if (!Global::KoyunTranslateMode.load(std::memory_order_relaxed))
+        {
+            return _FinishDraft(ec, pContext, _draftText);
+        }
+        _NoteDraftPoint(ec, pContext);
+        _SendDraft(0);
         return S_OK;
     }
     koyun::DraftKeyState key;

@@ -55,14 +55,16 @@ $marker = Get-Content -LiteralPath (Join-Path $app.DataDir $markerName) -Raw -En
 Check ($marker.Contains("(edition $Edition)")) 'DataDir ownership marker names the edition'
 $declared = if (Test-Path -LiteralPath $declaration) { (Get-Content -LiteralPath $declaration -Raw -Encoding UTF8 | ConvertFrom-Json).edition } else { $null }
 Check ($declared -eq $Edition) "server\edition.json declares $Edition"
-# The three voice runtime libraries are what the Server loads for on-device speech recognition; Build-Client.ps1 stages them for every release package.
-foreach ($name in 'MetasequoiaImeServer.exe', 'MetasequoiaImeWatchdog.exe', 'msime-client-settings.exe', 'msime-client-panels.exe', 'msime-mcp.exe', 'KoyunTranslate.exe', 'koyun_translate.dll',
-    'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll') {
+foreach ($name in 'MetasequoiaImeServer.exe', 'MetasequoiaImeWatchdog.exe', 'KoyunTranslate.exe', 'koyun_translate.dll') {
     Check (Test-Path -LiteralPath (Join-Path $pf64 "server\$name") -PathType Leaf) "server\$name installed"
 }
-# The MCP server an AI assistant starts from the install directory must run there, not only be copied; --version touches no state and prints to stderr.
-$mcpVersion = (& (Join-Path $pf64 'server\msime-mcp.exe') --version 2>&1 | Out-String).Trim()
-Check ($LASTEXITCODE -eq 0 -and $mcpVersion -like 'msime-mcp *') "installed msime-mcp.exe runs ($mcpVersion)"
+# 上游的设置窗口、面板、MCP 服务和语音库不随 Koyun 安装（Select-KoyunFiles.ps1）。下面的升级会把它们放回去再装一次，确认旧文件被清掉。
+$retired = 'msime-client-settings.exe', 'msime-client-panels.exe', 'msime-mcp.exe', 'Microsoft.ui.xaml.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', "$([IO.Path]::GetFileNameWithoutExtension($identity.host_dll))_tip.dll"
+function CheckRetired([string]$When) {
+    $left = @($retired | Where-Object { Test-Path -LiteralPath (Join-Path $pf64 "server\$_") })
+    Check ($left.Count -eq 0) "no upstream-only files in the Server folder after $When ($($left -join ', '))"
+}
+CheckRetired 'install'
 # --help 在进入生产会话、读取账号和创建窗口前退出；实际启动能发现未签名 UIAccess 与缺 DLL。
 $serverHelp = $null
 try {
@@ -77,11 +79,12 @@ try {
         $serverHelp.Dispose()
     }
 }
+$tipHost = "$([IO.Path]::GetFileNameWithoutExtension($identity.host_dll))_tip.dll"
 $tip64 = Join-Path $sys64 "$versionDir\MetasequoiaImeTsf.dll"
 $tip32 = Join-Path $pf32 "$versionDir\MetasequoiaImeTsf.dll"
-Check (Test-Path -LiteralPath (Join-Path $sys64 "$versionDir\$($identity.host_dll)") -PathType Leaf) "64-bit $($identity.host_dll) installed beside the TSF DLL"
+Check (Test-Path -LiteralPath (Join-Path $sys64 "$versionDir\$tipHost") -PathType Leaf) "64-bit $tipHost installed beside the TSF DLL"
 Check (-not (Test-Path -LiteralPath (Join-Path $pf64 "$versionDir\MetasequoiaImeTsf.dll"))) 'no 64-bit TSF DLL left in Program Files'
-Check (Test-Path -LiteralPath (Join-Path $pf32 "$versionDir\$($identity.host_dll)") -PathType Leaf) "32-bit $($identity.host_dll) installed beside the TSF DLL"
+Check (Test-Path -LiteralPath (Join-Path $pf32 "$versionDir\$tipHost") -PathType Leaf) "32-bit $tipHost installed beside the TSF DLL"
 # Server 目录的 x64 宿主 DLL 与 64 位 TIP 取自同一份暂存文件；包里不再在 server_exe 下另带一份。
 Check (Test-Path -LiteralPath (Join-Path $pf64 "server\$($identity.host_dll)") -PathType Leaf) "server\$($identity.host_dll) installed"
 Check (-not (Test-Path -LiteralPath (Join-Path $pf64 'server\MetasequoiaImeTsf.dll'))) 'no stray TSF DLL in the Server folder'
@@ -115,10 +118,10 @@ if ($onArm) {
 }
 # The Server side is native on both: ARM64 programs, host DLL and voice runtime on Windows on Arm (server_exe_arm64), x64 ones elsewhere (msime_setup.iss).
 $serverArchitecture = if ($onArm) { 'arm64' } else { 'x64' }
-foreach ($name in 'MetasequoiaImeServer.exe', 'MetasequoiaImeWatchdog.exe', 'msime-client-prepare.exe', 'msime-client-settings.exe', 'msime-client-panels.exe', 'msime-mcp.exe', 'KoyunTranslate.exe') {
+foreach ($name in 'MetasequoiaImeServer.exe', 'MetasequoiaImeWatchdog.exe', 'msime-client-prepare.exe', 'KoyunTranslate.exe') {
     Check (ImageIs (Join-Path $pf64 "server\$name") $serverArchitecture 'exe') "server\$name is $serverArchitecture"
 }
-foreach ($name in @($identity.host_dll, 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'koyun_translate.dll')) {
+foreach ($name in @($identity.host_dll, 'koyun_translate.dll')) {
     Check (ImageIs (Join-Path $pf64 "server\$name") $serverArchitecture) "server\$name is $serverArchitecture"
 }
 # On Windows on Arm no x64 program may be left in the Server folder: the installer skips every EXE and DLL of server_exe there. Arm64X images (an upstream DLL may be one) load natively as well.
@@ -196,7 +199,9 @@ foreach ($packageSid in 'S-1-15-2-1', 'S-1-15-2-2') {
     & icacls $dataDir /grant "*${packageSid}:(OI)(CI)RX" /T /C /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "cannot seed legacy application-package ACL ($packageSid)" }
 }
+foreach ($name in $retired) { Set-Content -LiteralPath (Join-Path $pf64 "server\$name") -Value 'old' }
 Install $dataDir 'upgrade.log'
+CheckRetired 'upgrade'
 CheckNoAppPackageAccess $dataDir
 CheckNoAppPackageAccess (Join-Path $dataDir 'user\smoke-user.txt')
 foreach ($item in $seeded.GetEnumerator()) {

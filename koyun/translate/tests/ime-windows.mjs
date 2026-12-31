@@ -22,7 +22,7 @@ const server = http.createServer((q, r) => {
 await new Promise((r) => server.once("listening", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 fs.mkdirSync(data, { recursive: true });
-fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ providers: [{ id: "e2e", name: "e2e", base_url: `${origin}/v1` }], routes: { translate: { provider: "e2e", model: "fast" } } }));
+const configure = (more = {}) => fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ providers: [{ id: "e2e", name: "e2e", base_url: `${origin}/v1` }], routes: { translate: { provider: "e2e", model: "fast" } }, ...more })); configure();
 act(`key-set ${origin} k-e2e-secret`);
 
 // 和用户在 Windows 设置里把它设成默认输入法一样，新开的程序就用它。
@@ -101,6 +101,22 @@ async function switching() {
     } finally { await edge.close(); }
   });
 }
+/** 安装好的设置窗口：打字设置真的写进输入法，关掉后不留进程。 */
+async function settingsWindow() {
+  const { chromium } = await import("playwright-core"); const reg = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard')"; const exe = path.join(path.dirname(ps(`${reg}.ServerPath`).trim()), "KoyunTranslate.exe"); const prefs = path.join(ps(`${reg}.DataDir`).trim(), "preferences.json");
+  const running = () => ps(`@(Get-Process KoyunTranslate -ErrorAction SilentlyContinue).Count`).trim(); const close = () => ps(`Get-Process KoyunTranslate -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() }`); const value = () => JSON.parse(fs.readFileSync(prefs, "utf8")).preferences;
+  close(); check(await until(() => running() === "0", 10000), "设置窗口关掉就退出，后台没有它的进程", running()); check(value().candidate_layout === "horizontal", "默认横排候选", value().candidate_layout);
+  const policy = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments"; execFileSync("reg", ["add", policy, "/v", "KoyunTranslate.exe", "/d", "--remote-debugging-port=9333", "/f"]);
+  let browser;
+  try {
+    spawn(exe, [], { stdio: "inherit" }); browser = await until(() => chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 5000 }), 40000); const s = await until(() => browser.contexts()[0].pages()[0], 10000); s.setDefaultTimeout(10000);
+    await s.getByRole("button", { name: "打字", exact: true }).click(); await s.getByRole("combobox", { name: "候选词排列" }).selectOption("vertical"); check(await until(() => value().candidate_layout === "vertical", 5000), "设置窗口改竖排：输入法收到了", value().candidate_layout);
+    await s.getByRole("combobox", { name: "一页几个词" }).selectOption("5"); check(await until(() => value().candidate_page_size === 5, 5000), "接着再改一项也能存", value().candidate_page_size); await wait(800); shot("6-settings");
+    act("keys nihao"); await wait(1200); shot("7-vertical"); act("type {ESC}"); await s.getByRole("combobox", { name: "候选词排列" }).selectOption("horizontal"); check(await until(() => value().candidate_layout === "horizontal", 5000), "改回横排"); check(!(await s.getByRole("alert").count()), "没有报错", await s.getByRole("alert").allInnerTexts());
+    close(); check(await until(() => running() === "0", 10000), "关窗口后进程退出", running());
+  } finally { await browser?.close().catch(() => {}); execFileSync("reg", ["delete", policy, "/v", "KoyunTranslate.exe", "/f"]); }
+}
+const footprint = () => ps(`$t=0; foreach ($d in "$env:ProgramFiles\\koyun-keyboard","\${env:ProgramFiles(x86)}\\koyun-keyboard","$env:windir\\System32\\IME\\koyun-keyboard","$env:LOCALAPPDATA\\koyun-keyboard") { $s=(Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum/1MB; $t+=$s; "占用 {0:N1} MB  $d" -f $s }; "占用 {0:N1} MB  合计" -f $t; Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | ForEach-Object { "进程 {0} 私有 {1:N1} MB" -f $_.Name, ($_.PrivateMemorySize64/1MB) }`);
 try {
   await open("ime");
   // 第一次用，输入法服务和词库要启动；等到能打出中文为止。
@@ -159,9 +175,15 @@ try {
   } finally { await edge.close(); }
   await open("ime");
 
+  // 某个程序里不翻译：翻译开着也直接上屏，去掉规则马上恢复。
+  configure({ app_rules: [{ exe: "selftest.exe", disabled: true }] }); check(act("reload") === "1", "通知输入法服务设置变了，快捷键可用"); await wait(1000);
+  act("type nihao "); check(await until(() => text() === "你好") && !visible(), "停用的程序里：直接上屏，不出浮窗", [text(), act("float")]); await clear();
+  configure(); act("reload"); await wait(1000); act("type nihao "); check(await until(visible), "去掉停用：又能翻译", [text(), act("float")]); act("type {ESC}"); await wait(400);
+
   const n = seen.length; toggle(); await wait(1200); act("type nihao "); check(await until(() => text() === "你好") && !visible(), "关掉翻译：恢复直接上屏", text()); await wait(1200); check(seen.length === n, "关掉后不再联网");
   // 单独的标点会让 Server 断开重连一次：快打、慢打都不能丢字。
   for (const [name, keys] of [["一口气打完", ["nihao ,shijie .nihao ,shijie ."]], ["标点后停一下", ["nihao ,", "shijie .", "nihao ,", "shijie ."]]]) { await clear(); for (const k of keys) { act(`type ${k}`); await wait(1200); } check(await until(() => text() === "你好，世界。你好，世界。"), `关着翻译，${name}：标点前后不丢字`, text()); }
+  await settingsWindow(); console.log(footprint());
   }
 } catch (e) { check(false, "流程中断", e.message); }
 finally {

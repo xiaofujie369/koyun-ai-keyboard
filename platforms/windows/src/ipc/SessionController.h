@@ -65,7 +65,8 @@ public:
   void wake_preferences();
   // Push the TSF-local settings to every registered TIP. Returns true only
   // when every snapshot ticket accepted the complete frame set.
-  bool send_tsf_config(const TsfLocalConfig &config);
+  // translate_disabled 按进程号回答用户是否在那个程序里停用了打字翻译。
+  bool send_tsf_config(const TsfLocalConfig &config, const std::function<bool(uint32_t)> &translate_disabled = {});
   // External/UI thread, value copy only. Empty means hide. Re-read on paint;
   // selection still requires an independently validated candidate command.
   std::optional<CandidatePresentation> candidate_view();

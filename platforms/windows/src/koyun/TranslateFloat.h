@@ -22,9 +22,12 @@ public:
   struct Callbacks {
     std::function<std::optional<FocusLease>()> focus;
     std::function<bool(const FocusLease &)> focus_current;
+    // 光标处现在用的是不是这个输入法。
+    std::function<bool()> active;
     // 把文字和草稿版本号交给 TIP 填进应用。
     std::function<msime::windows::VoiceCompositionResult(const FocusLease &, std::wstring_view, wchar_t)> deliver;
     std::function<void()> open_settings;
+    // 开关、快捷键或停用的程序变了，要重新告诉每个应用。
     std::function<void()> mode_changed;
     // 诊断日志：只有编号、长度和状态，不写文字。
     std::function<void(const std::string &)> log;
@@ -34,14 +37,21 @@ public:
   TranslateFloat(const TranslateFloat &) = delete;
   TranslateFloat &operator=(const TranslateFloat &) = delete;
   bool enabled() const { return enabled_; }
+  // 开关的快捷键，写给人看；没设或被占用时为空。
+  std::string hotkey_text() const;
   void set_enabled(bool on);
-  void toggle() { set_enabled(!enabled_); }
+  void toggle();
+  // 用户在应用规则里停用了这个进程。
+  static bool app_disabled(std::uint32_t pid);
   // Aux 线程交来的草稿，任意线程。
   void receive(DraftMessage message);
   // 界面线程每轮循环调一次。
   void tick() noexcept;
-  // 刚被快捷键切换过：取走一次，用来在光标旁提示。
-  std::optional<bool> take_toggled();
+  // 刚切换过：取走一次提示，显示在光标旁。
+  struct Notice {
+    std::wstring text, announcement;
+  };
+  std::optional<Notice> take_notice();
 
 private:
   enum class Phase { Idle, Waiting, Working, Ready, Failed, NeedsSetup };
@@ -60,7 +70,7 @@ private:
   void drain_updates();
   void begin();
   void cancel_job();
-  void deliver(const std::wstring &text);
+  void deliver();
   void reset();
   void show();
   void hide();
@@ -72,7 +82,9 @@ private:
   HWND window_ = nullptr;
   bool enabled_ = false;
   bool failed_ = false;
-  std::optional<bool> toggled_;
+  std::optional<Notice> notice_;
+  bool hotkey_ = false;
+  LRESULT reload_settings();
 
   std::optional<FocusLease> lease_;
   std::uint64_t lost_at_ = 0;
@@ -80,9 +92,9 @@ private:
   std::wstring exe_;
   Phase phase_ = Phase::Idle;
   std::wstring translation_, message_, language_;
-  // 用户按了 Enter，等译文；填出去以后等 TIP 回话。
+  // 用户按了 Enter，等译文。pending_ 是正要填的文字，管道忙就下一轮再试；sent_ 是已经交出去、等 TIP 回话的。
   bool committing_ = false;
-  std::wstring sent_;
+  std::wstring pending_, sent_;
   std::optional<Box> candidates_;
   std::uint64_t due_at_ = 0;
   bool light_ = true;

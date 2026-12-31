@@ -197,6 +197,12 @@ STDAPI CMetasequoiaIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_ ITfDo
 
     _UpdateLanguageBarOnSetFocus(pDocMgrFocus);
 
+    if (pDocMgrFocus && (!_draftText.empty() || !_parkedDrafts.empty() || _draftShown))
+    {
+        // 同一个程序里换输入框：换成那个框的草稿，浮窗跟到新的光标。
+        PostMessage(_msgWndHandle, WM_KoyunResendDraft, 0, 0);
+    }
+
     //
     // We have to hide/unhide candidate list depending on whether they are
     // associated with pDocMgrFocus.

@@ -34,7 +34,7 @@
 #define Windows7X86
 #endif
 #else
-#define MySettingsExeName "msime-client-settings.exe"
+#define MySettingsExeName "KoyunTranslate.exe"
 #define MyWindowsSuffix ""
 #endif
 #define MyWatchdogName "MetasequoiaImeWatchdog.exe"
@@ -172,8 +172,9 @@ Source: "{#MySourceRoot}\tsf_dll\32\*.dll"; \
     Flags: ignoreversion 32bit
 
 #ifndef Windows7X86
+; TIP 只加载 _tip 那一份引擎，普通的那一份只给 Server。
 Source: "{#MySourceRoot}\tsf_dll\64\*.dll"; \
-    Excludes: "MetasequoiaImeTsf.dll"; \
+    Excludes: "MetasequoiaImeTsf.dll,msime_host_api_koyun.dll"; \
     DestDir: "{#MySystemTipDir}\{code:GetVersionDir}"; \
     Flags: ignoreversion uninsrestartdelete
 
@@ -206,7 +207,7 @@ Source: "{#MySourceRoot}\tsf_dll\arm64\MetasequoiaImeTsf.dll"; \
 ; Server、设置窗口和 MCP 服务需要与 64 位 TIP 相同的 x64 宿主 DLL 和运行时 DLL。Prepare-PackageFiles.ps1 只把它们暂存在 tsf_dll\64 下，而 Inno 对同一个源文件无论有几条安装条目都只存一份，所以包里只有一份。Windows on Arm 上装原生 ARM64 的 Server 时，它的宿主和运行时 DLL 在 server_exe_arm64 里，这一份不装。
 #ifndef Windows7X86
 Source: "{#MySourceRoot}\tsf_dll\64\*.dll"; \
-    Excludes: "MetasequoiaImeTsf.dll"; \
+    Excludes: "MetasequoiaImeTsf.dll,MetasequoiaImeCrashWer.dll,*_tip.dll"; \
     DestDir: "{autopf}\{#MyEditionInstallDir}\server"; \
     Flags: ignoreversion{#ServerSharedCheck}
 
@@ -270,11 +271,26 @@ Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\settled-mode
 ; 官方插件包（server_exe\plugin-packs）每次整个换掉：新版去掉或改名的包不残留在 Server 目录里，被当作内置包列出。
 Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\plugin-packs"
 
+; 0.2.0 及更早的包在这里装过上游的设置窗口、WinUI 运行时、面板、MCP 服务和语音库。要留的程序文件随后都会重新装上；词库和模型在子目录里，不动。
+Type: files; Name: "{autopf}\{#MyEditionInstallDir}\server\*.exe"
+Type: files; Name: "{autopf}\{#MyEditionInstallDir}\server\*.dll"
+Type: files; Name: "{autopf}\{#MyEditionInstallDir}\server\*.winmd"
+Type: files; Name: "{autopf}\{#MyEditionInstallDir}\server\*.pri"
+Type: files; Name: "{autopf}\{#MyEditionInstallDir}\server\workloads*.json"
+Type: files; Name: "{autopf}\{#MyEditionInstallDir}\server\WindowsAppRuntime.png"
+Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\Microsoft.UI.Xaml"
+Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\NpuDetect"
+Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\??-??"
+Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\???-??"
+Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\??-????-??"
+Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\ca-Es-VALENCIA"
+Type: files; Name: "{group}\{#MyAppName}.lnk"
+Type: files; Name: "{group}\Koyun 翻译设置.lnk"
+
 [Icons]
-Name: "{group}\{#MyAppName}"; \
+Name: "{group}\{#MyAppName}设置"; \
     Filename: "{autopf}\{#MyEditionInstallDir}\server\{#MySettingsExeName}"; \
     WorkingDir: "{autopf}\{#MyEditionInstallDir}\server"
-Name: "{group}\Koyun 翻译设置"; Filename: "{autopf}\{#MyEditionInstallDir}\server\KoyunTranslate.exe"; Parameters: "--settings"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]

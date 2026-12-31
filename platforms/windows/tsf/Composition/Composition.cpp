@@ -346,7 +346,7 @@ WCHAR CMetasequoiaIME::_GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In
     return _GetPrecedingDocumentChar(ec, pContext);
 }
 
-bool CMetasequoiaIME::_CanConvertSmartPunctuationSpace() const
+bool CMetasequoiaIME::_CanConvertSmartPunctuationSpace()
 {
     return _smartPunctuationSpaceArmed && !_DraftCapturing() &&
            Global::SmartPunctuationSpaceConvertEnabled.load(std::memory_order_relaxed) &&
@@ -354,7 +354,7 @@ bool CMetasequoiaIME::_CanConvertSmartPunctuationSpace() const
            GetForegroundWindow() == _smartPunctuationSpaceForegroundWindow;
 }
 
-bool CMetasequoiaIME::_CanRevertSmartPunctuation(WCHAR wch) const
+bool CMetasequoiaIME::_CanRevertSmartPunctuation(WCHAR wch)
 {
     const bool sameKey = wch == _smartPunctuationRevertAscii ||
                          (_smartPunctuationRevertAscii == L'/' && wch == L'\\');
@@ -641,7 +641,7 @@ void CMetasequoiaIME::_PushPairedPunctuation(WCHAR opening, WCHAR closing)
     _pairedPunctuationStack.push_back(entry);
 }
 
-WCHAR CMetasequoiaIME::_CandidateCommitPairedClosing(const std::wstring &text) const
+WCHAR CMetasequoiaIME::_CandidateCommitPairedClosing(const std::wstring &text)
 {
     if (_DraftCapturing() || !Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
         Global::IsPairedPunctuationExcludedProcess(Global::current_process_name))

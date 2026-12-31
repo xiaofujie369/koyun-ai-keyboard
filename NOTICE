@@ -6,7 +6,3 @@ https://github.com/metasequoiaime/msime, tag windows-v0.9.0,
 commit 4d61487564dbc31b290427235948931d29ee38e1, GPL-3.0.
 Modified by Koyun starting 2026-12-31. The first commit of this repository is
 the imported upstream source; every later commit is a Koyun modification.
-
-koyun/translate/crates/platform/src/clipboard.rs is derived from Handy
-(https://github.com/cjpais/Handy, commit cbde284ecdd9c157a9fea81ee7459b4967f9d840),
-MIT License, Copyright (c) 2025 CJ Pais. See koyun/translate/licenses/Handy-MIT.txt.

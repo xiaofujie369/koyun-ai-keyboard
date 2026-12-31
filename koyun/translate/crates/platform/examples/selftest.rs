@@ -1,4 +1,4 @@
-//! 真实窗口、真实按键、真实剪贴板的自检。在 Wine 和 Windows 上都能跑：`selftest.exe`。
+//! 真实窗口和真实按键，给输入法测试用；不带参数时自检凭据读写。
 #[cfg(not(windows))]
 fn main() {}
 
@@ -17,14 +17,13 @@ fn main() {
 #[cfg(windows)]
 mod imp {
     use koyun_platform::*;
-    use std::{process::{Child, Command}, thread::sleep, time::{Duration, Instant}};
+    use std::{process::{Child, Command}, thread::sleep, time::{Duration}};
     use windows::core::{w, GUID, HSTRING, PCWSTR};
     use windows::Win32::Foundation::*;
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
-    const EM_SETSEL_MSG: u32 = 0xB1;
     const IME_CLSID: GUID = GUID::from_u128(0x83E8945E_9AC1_5783_A762_999755F96AC3);
     const IME_PROFILE: GUID = GUID::from_u128(0x27FA6526_217F_5FA0_9589_6A4449031C6F);
 
@@ -220,8 +219,6 @@ mod imp {
             match k {
                 "focused" => println!("{}", unsafe { GetForegroundWindow() } == h),
                 "focus" => focus(h),
-                "input" => { focus(h); chord(VK_SPACE) }
-                "reverse" => { focus(h); chord(VK_T) }
                 _ if k.starts_with("type ") => { focus(h); type_keys(&k[5..]) }
                 _ => panic!("未知动作"),
             }
@@ -236,6 +233,11 @@ mod imp {
         }
         if let Some(p) = what.strip_prefix("click-float ") {
             return click_float(p.parse().unwrap());
+        }
+        if what == "reload" {
+            // 设置窗口存好以后就是这样通知输入法服务的。
+            let h = unsafe { FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()) }.expect("输入法服务没在运行");
+            return println!("{}", unsafe { SendMessageW(h, WM_APP + 3, None, None) }.0);
         }
         if what == "popup" {
             // 旧的翻译弹窗出来了没有。
@@ -273,39 +275,13 @@ mod imp {
             "restore" => { unsafe { let _ = ShowWindow(win.top, SW_RESTORE); } focus(win.top) }
             "read" => println!("{}", win.text().replace("\r\n", "\n")),
             "focused" => println!("{}", unsafe { GetForegroundWindow() } == win.top),
-            "hotkey-input" | "hotkey-reverse" => {
-                focus(win.top);
-                if what == "hotkey-input" { chord(VK_SPACE) } else { chord(VK_T) }
-            }
-            "clipboard-set" => clipboard::copy_text("原来的剪贴板").unwrap(),
-            "clipboard-get" => println!("{}", clipboard::read_text().unwrap_or_default()),
+            "hotkey-input" => { focus(win.top); chord(VK_SPACE) }
             _ => panic!("未知动作"),
         }
     }
 
     struct Win { child: Child, top: HWND, edit: HWND }
     impl Win {
-        fn open(kind: &str) -> Self {
-            let child = Command::new(std::env::current_exe().unwrap()).args(["--target", kind]).spawn().unwrap();
-            let title = HSTRING::from(format!("KoyunSelfTest-{kind}"));
-            let end = Instant::now() + Duration::from_secs(10);
-            loop {
-                if let Ok(top) = unsafe { FindWindowW(None, &title) } {
-                    if let Ok(edit) = unsafe { GetDlgItem(Some(top), 7) } {
-                        while unsafe { GetForegroundWindow() } != top && Instant::now() < end {
-                            // 没有用户操作时系统不让后台进程抢前台，按一下 Alt 即可。
-                            tap(VK_MENU);
-                            unsafe { let _ = SetForegroundWindow(top); }
-                            sleep(Duration::from_millis(50));
-                        }
-                        sleep(Duration::from_millis(200));
-                        return Self { child, top, edit };
-                    }
-                }
-                assert!(Instant::now() < end, "目标窗口没有出现");
-                sleep(Duration::from_millis(30));
-            }
-        }
         fn text(&self) -> String {
             unsafe {
                 let n = SendMessageW(self.edit, WM_GETTEXTLENGTH, None, None).0 as usize;
@@ -314,7 +290,6 @@ mod imp {
                 String::from_utf16_lossy(&b[..n])
             }
         }
-        fn clear(&self) { unsafe { SendMessageW(self.edit, WM_SETTEXT, None, Some(LPARAM(w!("").as_ptr() as isize))); } }
     }
     impl Drop for Win { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
 
@@ -324,119 +299,12 @@ mod imp {
     }
     fn tap(vk: VIRTUAL_KEY) { press(vk, false); press(vk, true); }
 
-    /// 占着前台的窗口，代替面板。
-    fn steal_focus() -> HWND {
-        unsafe {
-            let h = CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("panel"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 200, 200, 100, None, None, None, None).unwrap();
-            for _ in 0..40 {
-                if GetForegroundWindow() == h { break; }
-                tap(VK_MENU);
-                let _ = SetForegroundWindow(h);
-                sleep(Duration::from_millis(25));
-            }
-            h
-        }
-    }
-
     pub fn run() -> i32 {
         let mut failed = 0;
         let mut check = |ok: bool, what: &str, got: String| {
             println!("{} {what}{}", if ok { "ok  " } else { "FAIL" }, if ok { String::new() } else { format!("  => {got}") });
             failed += i32::from(!ok);
         };
-        let win = Win::open("edit");
-        let t = capture().expect("前台窗口");
-        check(t.hwnd == win.top.0 as isize && t.focus == win.edit.0 as isize && !t.password && !t.elevated, "记住目标窗口和输入框", format!("{t:?}"));
-        check(t.exe.eq_ignore_ascii_case("selftest.exe"), "识别程序名", t.exe.clone());
-
-        clipboard::copy_text("用户原来复制的").unwrap();
-        let text = "Hello 👋 “quotes”\nsecond line — ñ 日本語";
-        let panel = steal_focus();
-        check(unsafe { GetForegroundWindow() } == panel, "面板拿到前台", String::new());
-        let r = insert(&t, text, false, || unsafe { let _ = ShowWindow(panel, SW_HIDE); });
-        check(r == Ok(Outcome::Confirmed) && win.text() == text.replace('\n', "\r\n"), "粘贴多行、表情和各国文字", format!("{r:?} {:?}", win.text()));
-        sleep(Duration::from_millis(600));
-        check(clipboard::read_text().as_deref() == Some("用户原来复制的"), "剪贴板恢复原样", format!("{:?}", clipboard::read_text()));
-
-        win.clear();
-        let r = insert(&t, "Typed 👋👋👋👋👋👋👋👋👋👋 text é", true, || {});
-        sleep(Duration::from_millis(200));
-        check(r.is_ok() && win.text() == "Typed 👋👋👋👋👋👋👋👋👋👋 text é", "逐字输入不拆坏表情", format!("{r:?} {:?}", win.text()));
-
-        win.clear();
-        // 8000 个汉字译成英文大约两万多字符。
-        let long: String = "The quick brown fox. ".repeat(1200);
-        let begin = Instant::now();
-        let r = insert(&t, long.trim(), false, || {});
-        check(r == Ok(Outcome::Confirmed) && win.text() == long.trim(), "粘贴两万五千字符的译文", format!("{r:?} {}", win.text().len()));
-        println!("     粘贴用时 {:?}", begin.elapsed());
-        win.clear();
-        let begin = Instant::now();
-        let typed = &long[..2000];
-        let r = insert(&t, typed, true, || {});
-        for _ in 0..200 { if win.text().len() >= typed.len() { break; } sleep(Duration::from_millis(50)); }
-        check(r.is_ok() && win.text() == typed, "逐字输入 2000 字符", format!("{r:?} {}", win.text().len()));
-        check(insert(&t, &long[..2001], true, || {}) == Err(InsertError::TooLongToType) && win.text() == typed, "超过 2000 字符不逐字输入", String::new());
-        println!("     逐字输入用时 {:?}", begin.elapsed());
-        clipboard::settle_pending();
-
-        // 连续两次粘贴：第二次不能把第一次的译文当成原剪贴板。
-        win.clear();
-        clipboard::copy_text("原始").unwrap();
-        let (a, b) = (insert(&t, "one ", false, || {}), insert(&t, "two", false, || {}));
-        // insert 会去掉首尾换行但保留空格
-        check(a.is_ok() && b.is_ok() && win.text() == "one two", "连续两次粘贴", format!("{:?}", win.text()));
-        sleep(Duration::from_millis(600));
-        check(clipboard::read_text().as_deref() == Some("原始"), "连续粘贴后剪贴板仍恢复", format!("{:?}", clipboard::read_text()));
-
-        // 粘贴后立刻复制新内容，不能被我们的恢复覆盖。
-        win.clear();
-        let _ = insert(&t, "x", false, || {});
-        let own = clipboard::paste("y", || Ok(()));
-        std::thread::spawn(|| { sleep(Duration::from_millis(20)); });
-        clipboard::copy_text("新复制的").unwrap();
-        sleep(Duration::from_millis(700));
-        check(own.is_ok() && clipboard::read_text().as_deref() == Some("新复制的"), "不覆盖用户新复制的内容", format!("{:?}", clipboard::read_text()));
-
-        // 按住 Enter 确认：要等松开才切回去，聊天框里不能出现换行。
-        win.clear();
-        let panel2 = steal_focus();
-        press(VK_RETURN, false);
-        std::thread::spawn(|| { sleep(Duration::from_millis(500)); press(VK_RETURN, true); });
-        sleep(Duration::from_millis(100));
-        let start = Instant::now();
-        let r = insert(&t, "safe", false, || unsafe { let _ = ShowWindow(panel2, SW_HIDE); });
-        // Wine 会按 X 服务器的键盘状态把合成的按键改成松开，等待时间只能在真 Windows 上判断。
-        let wine = std::env::var_os("WINEPREFIX").is_some() || std::env::var_os("WINELOADER").is_some();
-        if wine { println!("skip 等待松开 Enter 的时长（Wine 不保留合成按键）"); }
-        check(r.is_ok() && (wine || start.elapsed() > Duration::from_millis(300)) && win.text() == "safe", "按住 Enter 不会误发", format!("{r:?} {:?} {:?}", win.text(), start.elapsed()));
-
-        // 选中文字
-        unsafe { SendMessageW(win.edit, EM_SETSEL_MSG, Some(WPARAM(0)), Some(LPARAM(2))); }
-        let t2 = capture().unwrap_or(t.clone());
-        clipboard::copy_text("别动我").unwrap();
-        let s = read_selection(&t2);
-        check(s.as_deref() == Some("sa"), "读取选中文字", format!("{s:?}"));
-        sleep(Duration::from_millis(100));
-        check(clipboard::read_text().as_deref() == Some("别动我"), "读取选中后剪贴板不变", format!("{:?}", clipboard::read_text()));
-
-        let mut admin = t.clone();
-        admin.elevated = true;
-        check(insert(&admin, "x", false, || {}) == Err(InsertError::Elevated), "管理员窗口明确拒绝", String::new());
-        let mut term = t.clone();
-        term.class = "ConsoleWindowClass".into();
-        check(insert(&term, "a\nb", false, || {}) == Err(InsertError::TerminalMultiline), "多行不进终端", String::new());
-
-        drop(win);
-        sleep(Duration::from_millis(200));
-        check(insert(&t, "x", false, || {}) == Err(InsertError::TargetGone), "窗口关闭后报错", String::new());
-
-        let pw = Win::open("password");
-        let p = capture().expect("密码窗口");
-        let r = insert(&p, "x", false, || {});
-        check(p.password && r == Err(InsertError::Password) && pw.text().is_empty(), "密码框拒绝", format!("{} {r:?}", p.password));
-        drop(pw);
-
         let id = format!("selftest-{}", std::process::id());
         cred::set(&id, "https://a.com", "secret-值").unwrap();
         check(cred::get(&id, "https://a.com").as_deref() == Some("secret-值"), "凭据读写", format!("{:?}", cred::get(&id, "https://a.com")));

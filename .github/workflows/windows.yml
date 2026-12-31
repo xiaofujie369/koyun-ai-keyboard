@@ -6,10 +6,10 @@ on:
     paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
     inputs:
-      panel_only: {description: 只测翻译面板, type: boolean, default: false}
+      panel_only: {description: 只测设置窗口, type: boolean, default: false}
       rust_run: {description: 只重编输入法本体：用哪次运行编好的核心库, type: string, default: ''}
       staged_run: {description: 只打包：用哪次运行编好的输入法, type: string, default: ''}
-      panel_run: {description: 只打包：用哪次运行编好的面板, type: string, default: ''}
+      panel_run: {description: 只打包：用哪次运行编好的设置窗口, type: string, default: ''}
       installer_run: {description: 只测打字：用哪次运行的安装包, type: string, default: ''}
       tutorial: {description: 只录教程的打字部分, type: boolean, default: false}
 permissions: {contents: read}
@@ -87,7 +87,7 @@ jobs:
       - run: python3 koyun/site/test.py
       - run: cargo test --locked -p msime-client-services --lib koyun_
   panel:
-    name: 翻译面板
+    name: 设置窗口
     if: ${{ !inputs.staged_run && !inputs.installer_run }}
     runs-on: windows-2025
     timeout-minutes: 60
@@ -106,19 +106,10 @@ jobs:
       - run: npm run build
       - name: 核心测试
         run: cargo test --locked -p koyun-core -p koyun-ime
-      - name: 编译面板和自检程序
+      - name: 编译设置窗口和自检程序
         run: cargo build --locked --release -p koyun-translate -p koyun-ime && cargo build --locked --release -p koyun-platform --example selftest
       - name: 界面测试
         run: npx playwright-core install chromium-headless-shell && node tests/ui.mjs
-      - name: 用真模型识别真录音
-        if: ${{ !cancelled() && hashFiles('koyun/translate/target/release/KoyunTranslate.exe') != '' }}
-        run: |
-          python ../../scripts/fetch_voice_runtime.py --platform windows-x64 --out "$RUNNER_TEMP/voice"
-          cargo run --locked --release -p koyun-speech --example install -- "$RUNNER_TEMP/models"
-          t=sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05
-          curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$t.tar.bz2" | python -c "import sys,tarfile; [t.extract(m,sys.argv[1],filter='data') for t in [tarfile.open(fileobj=sys.stdin.buffer,mode='r|bz2')] for m in t if m.name.endswith('.wav')]" "$RUNNER_TEMP"
-          export MSIME_SHERPA_ONNX_LIBRARY="$(cygpath -w "$(find "$RUNNER_TEMP/voice" -name sherpa-onnx-c-api.dll)")" KOYUN_ASR_MODELS="$RUNNER_TEMP/models" KOYUN_ASR_WAVS="$RUNNER_TEMP/$t/test_wavs"
-          PATH="$(dirname "$(find "$(cygpath "$RUNNER_TEMP")/voice" -name onnxruntime.dll)"):$PATH" cargo test --locked --release -p koyun-speech -- --nocapture
       - name: 真实窗口自检
         if: ${{ !cancelled() && hashFiles('koyun/translate/target/release/KoyunTranslate.exe') != '' }}
         timeout-minutes: 3
@@ -126,14 +117,14 @@ jobs:
       - name: 全流程
         if: ${{ !cancelled() && hashFiles('koyun/translate/target/release/KoyunTranslate.exe') != '' }}
         timeout-minutes: 8
-        run: node tests/e2e-windows.mjs target/release/KoyunTranslate.exe target/release/examples/selftest.exe
+        run: node tests/e2e-windows.mjs target/release/KoyunTranslate.exe
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: panel-shots, path: koyun/translate/shots/, if-no-files-found: ignore, retention-days: 5}
       - name: 第三方许可
         run: |
           python -X utf8 ../../platforms/linux/collect-notices.py cargo "$RUNNER_TEMP/panel-crates.txt" koyun-translate
-          { cat "$RUNNER_TEMP/panel-crates.txt"; for d in react react-dom scheduler @tauri-apps/api; do printf '\n\n==== npm: %s ====\n' "$d"; cat node_modules/$d/LICENSE*; done; printf '\n\n==== Handy (clipboard.rs) ====\n'; cat licenses/Handy-MIT.txt; printf '\n\n==== nlohmann/json ====\n'; cat crates/speech/vendor/nlohmann/LICENSE.MIT; } > target/release/KoyunTranslate-NOTICES.txt
+          { cat "$RUNNER_TEMP/panel-crates.txt"; for d in react react-dom scheduler @tauri-apps/api; do printf '\n\n==== npm: %s ====\n' "$d"; cat node_modules/$d/LICENSE*; done; } > target/release/KoyunTranslate-NOTICES.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: panel
@@ -222,6 +213,7 @@ jobs:
           $version = (Get-Content platforms/windows/version.txt -Raw).Trim()
           $t = "target/windows-$env:EDITION"
           ./platforms/windows/installer/Prepare-PackageFiles.ps1 -TargetVersion $version -Edition $env:EDITION -NoticesDirectory target/windows-notices -DesktopResourcesDirectory (Join-Path $env:RUNNER_TEMP 'desktop-resources') -ServerReleaseDirectory $t/x64/bin -Tsf32ReleaseDirectory $t/x86/bin -Tsf64ReleaseDirectory $t/x64/bin -DesktopExecutable $t/x64/bin/msime-client-settings.exe -SkipArm64
+          ./platforms/windows/installer/Select-KoyunFiles.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: staged
