@@ -293,8 +293,18 @@ jobs:
       - name: 安装
         shell: pwsh
         run: |
+          Invoke-WebRequest https://ime.shy521.com/files/KoyunKeyboard_Setup_v0.2.1.exe -OutFile old.exe
+          $o = Start-Process ./old.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru; "OLD exit $($o.ExitCode)"
+          $exe = Get-ChildItem "$env:ProgramFiles/koyun-keyboard/server" -Filter MetasequoiaImeServer.exe -Recurse | Select-Object -First 1
+          if (-not (Get-Process MetasequoiaImeServer -ErrorAction Ignore)) { Start-Process $exe.FullName; Start-Sleep 8 }
+          $was = Get-Process MetasequoiaImeServer -ErrorAction Ignore; "OLD running: $($was.Id -join ' ')"
+          if (-not $was) { throw "旧版没有跑起来" }
+          $before = (Get-FileHash $exe.FullName).Hash
           $p = Start-Process (Get-ChildItem dist/*.exe).FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "安装失败 $($p.ExitCode)" }
+          $after = (Get-FileHash $exe.FullName).Hash; "UPGRADE replaced: $($before -ne $after)"
+          if ($before -eq $after) { throw "程序没有换成新版" }
+          "NEW running: $((Get-Process MetasequoiaImeServer -ErrorAction Ignore).Id -join ' ')"
       - name: 录教程
         if: inputs.tutorial
         timeout-minutes: 12
