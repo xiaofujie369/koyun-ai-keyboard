@@ -104,6 +104,7 @@ jobs:
       - name: 界面测试
         run: npx playwright-core install chromium-headless-shell && node tests/ui.mjs
       - name: 用真模型识别真录音
+        if: ${{ !cancelled() && hashFiles('koyun/translate/target/release/KoyunTranslate.exe') != '' }}
         run: |
           python ../../scripts/fetch_voice_runtime.py --platform windows-x64 --out "$RUNNER_TEMP/voice"
           cargo run --locked --release -p koyun-speech --example install -- "$RUNNER_TEMP/models"
@@ -112,9 +113,11 @@ jobs:
           export MSIME_SHERPA_ONNX_LIBRARY="$(cygpath -w "$(find "$RUNNER_TEMP/voice" -name sherpa-onnx-c-api.dll)")" KOYUN_ASR_MODELS="$RUNNER_TEMP/models" KOYUN_ASR_WAVS="$RUNNER_TEMP/$t/test_wavs"
           PATH="$(dirname "$(find "$(cygpath "$RUNNER_TEMP")/voice" -name onnxruntime.dll)"):$PATH" cargo test --locked --release -p koyun-speech -- --nocapture
       - name: 真实窗口自检
+        if: ${{ !cancelled() && hashFiles('koyun/translate/target/release/KoyunTranslate.exe') != '' }}
         timeout-minutes: 3
         run: target/release/examples/selftest.exe
       - name: 全流程
+        if: ${{ !cancelled() && hashFiles('koyun/translate/target/release/KoyunTranslate.exe') != '' }}
         timeout-minutes: 8
         run: node tests/e2e-windows.mjs target/release/KoyunTranslate.exe target/release/examples/selftest.exe
       - if: failure()

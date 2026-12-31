@@ -143,7 +143,7 @@ async function localVoice() {
   check((await t.calls("voice_model_install")).length === 0 && (await t.page.getByRole("status").innerText()).includes("134 MB"), "没有模型时先问，不自动下载");
   await t.page.getByRole("button", { name: "下载", exact: true }).click(); await t.page.getByText("正在下载 50%").waitFor(); await t.page.evaluate(() => { window.hold = false; });
   await t.page.getByText("识别模型装好了").waitFor(); await mic.click(); await t.page.getByRole("button", { name: "说完了" }).waitFor();
-  await t.fire("voice-partial", "边说"); await t.fire("voice-partial", "边说边出字"); await t.shot("voice-partial");
+  await t.fire("voice-partial", "边说"); await t.fire("voice-partial", "边说边出字"); await t.page.waitForFunction(() => document.querySelector("textarea").value.endsWith("边说边出字")).catch(() => {}); await t.shot("voice-partial");
   check(await t.src.inputValue() === "前文\n边说边出字" && await t.src.evaluate((e) => e.readOnly), "边说边出字，接在已有原文后面");
   await t.page.keyboard.press("Escape");
   check(await t.src.inputValue() === "前文" && (await t.calls("voice_cancel")).length === 1, "Esc 取消录音并恢复原文");
@@ -191,7 +191,7 @@ async function clumsyUser() {
   await d.src.press("Control+Enter"); await d.page.getByText("译文已复制").waitFor(); check((await d.calls("insert")).length === 0, "在桌面按快捷键，不会填给上一个聊天窗口，改为复制"); await d.page.close();
   const w = await open("input"); await w.fire("open", target); await w.src.fill("给客户的话"); await w.src.press("Control+Enter"); await w.page.getByRole("button", { name: "填入" }).waitFor(); await w.fire("open", { ...target, app: "Telegram.exe" }); await w.page.getByRole("button", { name: "翻译", exact: true }).waitFor();
   await w.src.press("Enter"); check((await w.calls("insert")).length === 0, "换了软件，旧译文不能直接填"); await w.page.close();
-  const h = await open("input", { hotkey_errors: ["语音输入：Ctrl+Alt+Y 已被其他程序占用，请换一组"] }); await h.fire("open", target); check(await h.page.getByText("已被其他程序占用").isVisible(), "快捷键被占用时面板会说明"); await h.page.close();
+  const h = await open("input", { hotkey_errors: ["语音输入：Ctrl+Alt+Y 已被其他程序占用，请换一组"] }); await h.fire("open", target); await h.page.getByText("已被其他程序占用").waitFor(); check(true, "快捷键被占用时面板会说明"); await h.page.close();
 }
 async function settingsFlow() {
   const t = await open("settings", { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } }, keys: [] }, { width: 860, height: 640 });
