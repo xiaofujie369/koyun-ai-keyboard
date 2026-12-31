@@ -44,6 +44,12 @@ void CMetasequoiaIME::_SendDraft(uint32_t flags, const std::wstring &tail)
     message.x = _draftPoint.x;
     message.y = _draftPoint.y;
     message.text = _DraftHere() || !tail.empty() ? _draftText + koyun::clean_draft(tail, _draftText.size()) : L"";
+    if (Global::TsfDiagnosticLogEnabled.load(std::memory_order_relaxed))
+    {
+        QueueTsfDiagnosticLog(L"[msime][koyun-draft] send focus=" + std::to_wstring(message.focus) + L" revision=" +
+                              std::to_wstring(message.revision) + L" flags=" + std::to_wstring(flags) + L" units=" +
+                              std::to_wstring(message.text.size()));
+    }
     QueueKoyunDraft(std::move(message));
 }
 

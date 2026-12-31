@@ -1691,7 +1691,8 @@ int wmain(int argc, wchar_t **argv) {
             return server.send_voice_composition(lease, FanyImeWorkerReplyType::KoyunTranslation, text, revision);
           },
           [launch_koyun_translate] { (void)launch_koyun_translate(L"--settings"); },
-          [tsf_config_revision] { tsf_config_revision->mark_changed(); }});
+          [tsf_config_revision] { tsf_config_revision->mark_changed(); },
+          [&diagnostic_log](const std::string &line) { diagnostic_log.server(line); }});
       tsf_config_revision->mark_changed();
     } catch (...) {
       notice("Translate float unavailable; continuing without it");

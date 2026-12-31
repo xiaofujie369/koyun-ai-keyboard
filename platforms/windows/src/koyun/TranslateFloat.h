@@ -26,6 +26,8 @@ public:
     std::function<msime::windows::VoiceCompositionResult(const FocusLease &, std::wstring_view, wchar_t)> deliver;
     std::function<void()> open_settings;
     std::function<void()> mode_changed;
+    // 诊断日志：只有编号、长度和状态，不写文字。
+    std::function<void(const std::string &)> log;
   };
   explicit TranslateFloat(Callbacks callbacks);
   ~TranslateFloat();
@@ -53,6 +55,7 @@ private:
   void work();
   void apply(DraftMessage message, const FocusLease &lease);
   void step();
+  void note(const char *what, const DraftMessage &message) const;
   void fail();
   void drain_updates();
   void begin();

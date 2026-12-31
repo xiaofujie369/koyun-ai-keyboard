@@ -118,7 +118,7 @@ mod imp {
     fn type_keys(text: &str) {
         let mut rest = text;
         while !rest.is_empty() {
-            let shift = rest.starts_with("+{");
+            let mut shift = rest.starts_with("+{");
             if shift {
                 rest = &rest[1..];
             }
@@ -126,7 +126,8 @@ mod imp {
                 (match &rest[1..=end] { "ENTER" => VK_RETURN, "SPACE" => VK_SPACE, "ESC" => VK_ESCAPE, "BACK" => VK_BACK, "LEFT" => VK_LEFT, k => panic!("未知按键 {k}") }, end + 2)
             } else {
                 let c = rest.chars().next().unwrap();
-                (match c { ' ' => VK_SPACE, ',' => VK_OEM_COMMA, '.' => VK_OEM_PERIOD, c => VIRTUAL_KEY(c.to_ascii_uppercase() as u16) }, c.len_utf8())
+                shift |= "?!:()".contains(c);
+                (match c { ' ' => VK_SPACE, ',' => VK_OEM_COMMA, '.' => VK_OEM_PERIOD, '?' => VK_OEM_2, ':' => VK_OEM_1, '!' => VK_1, '(' => VK_9, ')' => VK_0, c => VIRTUAL_KEY(c.to_ascii_uppercase() as u16) }, c.len_utf8())
             };
             // 人按 Shift 至少几十毫秒。
             if shift { press(VK_SHIFT, false); sleep(Duration::from_millis(40)); }

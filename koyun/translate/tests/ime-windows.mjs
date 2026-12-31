@@ -63,7 +63,10 @@ try {
   act("type nihao "); await until(visible); act("type +{ENTER}"); check(await until(() => text() === "你好"), "Shift+Enter：填原文", text()); await clear();
   act("type nihao "); await until(visible); act("type {ESC}"); check(await until(() => !visible()) && text() === "", "Esc：取消，什么都不填", text());
   act("type nihao "); await until(visible); act("type {BACK}"); await wait(300); act("type {BACK}"); check(await until(() => !visible()), "退格删的是草稿", act("float"));
-  act("type nihao ,"); await until(visible); await wait(1500); shot("5-comma"); act("type +{ENTER}"); check(await until(() => text() === "你好，"), "中文标点也进草稿", text()); await clear();
+  act("type nihao ,"); await wait(2500); shot("5-comma"); check(visible() && seen.at(-1)?.text.includes("你好，"), "句尾是标点：浮窗还在，照样翻译", [act("float"), seen.at(-1)]);
+  act("type {ENTER}"); check(await until(() => text() === "Hello there"), "句尾是标点：Enter 填译文", text()); await clear(); act("type {ESC}"); await wait(300);
+  for (const k of [".", "?", "!", ":", "(", ")"]) { act(`type nihao ${k}`); await wait(2000); check(visible() && /你好[^\s\w]/.test(seen.at(-1)?.text ?? ""), `句尾是 ${k}：照样翻译`, [act("float"), seen.at(-1)]); act("type {ESC}"); await wait(300); }
+  act("type nihao ,"); await wait(500); act("type +{ENTER}"); check(await until(() => text() === "你好，"), "中文标点也进草稿", text()); await clear();
 
   broken = true; act("type nihao {ENTER}"); await wait(1500); shot("3-error"); check(text() === "" && visible(), "Key 错误：不填东西，浮窗说明原因", text());
   broken = false; act("type {ENTER}"); check(await until(() => text() === "Hello there"), "再按 Enter 重试成功", text()); await clear();
@@ -81,7 +84,8 @@ try {
       act("web-type nihao "); const up = await until(visible); await wait(1500); shot(`edge-${id.slice(1)}`); const at = act("float").split(" ").map(Number);
       check(up && (await get()).trim() === "", `Edge ${what}：浮窗出现，中文没进网页`, [act("float"), await get()]); check(at[4] > 200, `Edge ${what}：深色网页配浅色浮窗`, at);
       const top = await w.locator(id).evaluate((e) => screenY + outerHeight - innerHeight + e.getBoundingClientRect().top); check(at[1] > top && at[1] < top + 70, `Edge ${what}：浮窗在这个框的光标下面`, [at, top]);
-      const before = await w.evaluate(() => [sent.length, ups]); act("web-type {ENTER}"); await until(async () => (await get()).includes("Hello there")); await wait(500);
+      const before = await w.evaluate(() => [sent.length, ups]); act("web-type ,"); await wait(2000); check(visible() && seen.at(-1)?.text.includes("你好，"), `Edge ${what}：句尾是标点，照样翻译`, [act("float"), seen.at(-1)]);
+      act("web-type {ENTER}"); await until(async () => (await get()).includes("Hello there")); await wait(500);
       check((await get()).trim() === "Hello there" && JSON.stringify(await w.evaluate(() => [sent.length, ups])) === JSON.stringify(before), `Edge ${what}：填进译文，网页没收到 Enter`, [await get(), before, await w.evaluate(() => [sent.length, ups])]);
       act("web-type {ENTER}"); check(await until(async () => (await w.evaluate(() => sent.at(-1)))?.trim() === "Hello there"), `Edge ${what}：再按 Enter 网页发送译文`, await w.evaluate(() => sent));
     }
@@ -92,7 +96,7 @@ try {
 } catch (e) { check(false, "流程中断", e.message); }
 finally {
   shot("end");
-  if (failed) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $d; Get-ChildItem $d | Format-Table Name,Length | Out-String; Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-ChildItem -Recurse "$d\\logs" -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Encoding utf8 -Tail 60 }`));
+  if (failed) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $d; Get-ChildItem $d | Format-Table Name,Length | Out-String; Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-ChildItem -Recurse "$d\\logs" -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Encoding utf8 -Tail 400 | Select-String 'Koyun|koyun-draft|Key without|local-reset|deferred-replay' | Select-Object -Last 120 | Out-String -Width 300 }`));
   target?.kill(); server.close();
 }
 console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

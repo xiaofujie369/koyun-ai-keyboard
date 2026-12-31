@@ -321,8 +321,15 @@ void TranslateFloat::tick() noexcept {
 // 画不出来就没法让用户看着译文确认：关掉翻译，输入法照常打字。
 void TranslateFloat::fail() {
   failed_ = true;
+  note("float failed", draft_);
   ShowWindow(window_, SW_HIDE);
   set_enabled(false);
+}
+
+void TranslateFloat::note(const char *what, const DraftMessage &m) const {
+  if (callbacks_.log)
+    callbacks_.log(std::string("Koyun draft ") + what + " client=" + std::to_string(m.client) + " focus=" + std::to_string(m.focus) +
+                   " revision=" + std::to_string(m.revision) + " flags=" + std::to_string(m.flags) + " units=" + std::to_string(m.text.size()));
 }
 
 void TranslateFloat::step() {
@@ -337,6 +344,7 @@ void TranslateFloat::step() {
     const auto focus = callbacks_.focus();
     for (auto &[message, at] : inbox) {
       if (focus && focus->transport.client == message.client && focus->token == message.focus) {
+        note("accepted", message);
         apply(std::move(message), *focus);
       } else if (lease_ && lease_->transport.client == message.client && message.text.empty()) {
         reset();
@@ -345,6 +353,8 @@ void TranslateFloat::step() {
         std::lock_guard lock(mutex_);
         if (std::none_of(inbox_.begin(), inbox_.end(), [&](const auto &m) { return m.first.client == message.client; }))
           inbox_.emplace_back(std::move(message), at);
+      } else {
+        note(focus ? "dropped: other focus" : "dropped: no focus", message);
       }
     }
   }
@@ -354,6 +364,7 @@ void TranslateFloat::step() {
     lost_at_ = 0;
   } else if (!lost_at_) {
     lost_at_ = now;
+    note("focus lost", draft_);
   } else if (now - lost_at_ > 200) {
     // 切到别的窗口：收起来，也不再填。译文留着，回来时 TIP 会重发草稿。
     committing_ = false;

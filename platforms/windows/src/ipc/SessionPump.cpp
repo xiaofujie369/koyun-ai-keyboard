@@ -264,8 +264,13 @@ PumpResult SessionPump::run(const PipeTicket &ticket) {
           reply->source.activation_epoch != route.route->epoch ||
           reply->source.request_id != packet->request_id ||
           (reply->encoded &&
-           reply->encoded->packet.request_id != packet->request_id))
+           reply->encoded->packet.request_id != packet->request_id)) {
+        // 断开前留一行，不然日志里只看得到随后的重连；不写是哪个键。
+        if (presentation_.rejected)
+          presentation_.rejected("Key without a usable reply client=" + std::to_string(ticket.client) +
+                                 " request=" + std::to_string(packet->request_id) + (reply ? " mismatched" : " missing"));
         return PumpResult::DispatchFailed;
+      }
       std::uint64_t preference_revision = 0;
       if (reply->preference_change.valid()) {
         // 文件锁等待只占本管道线程，停止、断连和焦点失效均能中止等待。
