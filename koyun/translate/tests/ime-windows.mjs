@@ -59,7 +59,7 @@ try {
   act("type nihao "); check(await until(visible), "打开翻译：打完字出现浮窗", act("float"));
   check(text() === "", "中文没有进输入框", text());
   await until(() => seen.length); await wait(700); shot("2-light"); check(seen.at(-1)?.text.includes("你好") && seen.at(-1).auth === "Bearer k-e2e-secret", "停顿后自动翻译", seen);
-  const light = act("float").split(" ").map(Number); check(light[4] < 90, "白色窗口：浮窗是深色", light);
+  const light = act("float").split(" ").map(Number); check(light[4] < 90, "白色窗口：浮窗是深色", light); check(light[1] < 130, "浮窗紧跟在打字位置下面", light);
   act("type {ENTER}"); check(await until(() => text() === "Hello there"), "Enter：只填进译文，没有换行", text());
   check(await until(() => !visible()), "填完浮窗收起");
   act("type {ENTER}"); check(await until(() => text() === "Hello there\n"), "再按 Enter 才交给应用（发送）", text()); await clear();
@@ -71,7 +71,7 @@ try {
   act("type nihao "); await until(visible); act("type +{ENTER}"); check(await until(() => text() === "你好"), "Shift+Enter：填原文", text()); await clear();
   act("type nihao "); await until(visible); act("type {ESC}"); check(await until(() => !visible()) && text() === "", "Esc：取消，什么都不填", text());
   act("type nihao "); await until(visible); act("type {BACK}"); await wait(300); act("type {BACK}"); check(await until(() => !visible()), "退格删的是草稿", act("float"));
-  act("type nihao,"); await until(visible); act("type +{ENTER}"); check(await until(() => text() === "你好，"), "中文标点也进草稿", text()); await clear();
+  act("type nihao,"); await until(visible); await wait(1500); shot("5-comma"); act("type +{ENTER}"); check(await until(() => text() === "你好，"), "中文标点也进草稿", text()); await clear();
 
   broken = true; act("type nihao {ENTER}"); await wait(1500); shot("3-error"); check(text() === "" && visible(), "Key 错误：不填东西，浮窗说明原因", text());
   broken = false; act("type {ENTER}"); check(await until(() => text() === "Hello there"), "再按 Enter 重试成功", text()); await clear();

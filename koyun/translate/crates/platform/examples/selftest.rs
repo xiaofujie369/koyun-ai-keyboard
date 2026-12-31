@@ -128,9 +128,10 @@ mod imp {
                 let c = rest.chars().next().unwrap();
                 (match c { ' ' => VK_SPACE, ',' => VK_OEM_COMMA, '.' => VK_OEM_PERIOD, c => VIRTUAL_KEY(c.to_ascii_uppercase() as u16) }, c.len_utf8())
             };
-            if shift { press(VK_SHIFT, false); }
+            // 人按 Shift 至少几十毫秒。
+            if shift { press(VK_SHIFT, false); sleep(Duration::from_millis(40)); }
             tap(key);
-            if shift { press(VK_SHIFT, true); }
+            if shift { sleep(Duration::from_millis(40)); press(VK_SHIFT, true); }
             rest = &rest[n..];
             sleep(Duration::from_millis(25));
         }
