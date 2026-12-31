@@ -27,6 +27,7 @@ act(`key-set ${origin} k-e2e-secret`);
 
 // 和用户在 Windows 设置里把它设成默认输入法一样，新开的程序就用它。
 console.log(ps(`Set-WinDefaultInputMethodOverride -InputTip '0804:{83E8945E-9AC1-5783-A762-999755F96AC3}{27FA6526-217F-5FA0-9589-6A4449031C6F}'; if (-not (Get-Process ctfmon -ErrorAction SilentlyContinue)) { 'ctfmon 没在运行，启动它'; Start-Process ctfmon }; Get-WinDefaultInputMethodOverride | Out-String`));
+if (process.env.KOYUN_IME_PROBE) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $f = "$d\\preferences.json"; Stop-Process -Name MetasequoiaImeServer,msime-client-settings -Force -ErrorAction SilentlyContinue; if (Test-Path $f) { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json; ($j | ConvertTo-Json -Depth 3).Substring(0, 600); $j.preferences | Add-Member -Force diagnostic_log ([pscustomobject]@{server=$true; tsf=$true}); [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 50 -Compress)) } else { "没有 $f" }`));
 const loaded = () => ps(`(Get-Process selftest).Modules.FileName -match 'MetasequoiaImeTsf'`).trim();
 
 let target;
@@ -74,7 +75,7 @@ try {
 } catch (e) { check(false, "流程中断", e.message); }
 finally {
   shot("end");
-  if (failed) console.log(ps(`Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-WinUserLanguageList | Out-String; Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA","$env:APPDATA","$env:ProgramData" -Include server.log,watchdog.log,tsf*.log | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }`));
+  if (failed) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $d; Get-ChildItem $d | Format-Table Name,Length | Out-String; Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-ChildItem -Recurse "$d\\logs" -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Encoding utf8 -Tail 150 }`));
   target?.kill(); server.close();
 }
 console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

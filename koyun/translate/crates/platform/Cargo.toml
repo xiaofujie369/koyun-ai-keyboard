@@ -17,4 +17,4 @@ windows = { version = "0.61", features = [
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.61", features = ["Win32_UI_TextServices"] }
+windows = { version = "0.61", features = ["Win32_UI_TextServices", "Win32_System_Com", "Win32_System_Variant"] }
