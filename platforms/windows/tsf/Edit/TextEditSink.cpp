@@ -1,4 +1,5 @@
 #include "Private.h"
+#include "FanyDefines.h"
 #include "Globals.h"
 #include "MetasequoiaIME.h"
 #include "CompositionProcessorEngine.h"
@@ -303,6 +304,7 @@ void CMetasequoiaIME::_NoteDraftPoint(TfEditCookie ec, _In_ ITfContext *pContext
     TF_SELECTION selection = {};
     ULONG fetched = 0;
     POINT point = {};
+    bool measured = false;
     if (SUCCEEDED(pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) && fetched == 1 &&
         selection.range)
     {
@@ -312,13 +314,15 @@ void CMetasequoiaIME::_NoteDraftPoint(TfEditCookie ec, _In_ ITfContext *pContext
             if (SUCCEEDED(caret->Collapse(ec, TF_ANCHOR_END)) && PredictionCaretPoint(ec, pContext, caret, &point))
             {
                 _draftPoint = point;
+                measured = true;
             }
             caret->Release();
         }
         selection.range->Release();
     }
-    // 刚改过文字的应用常常还量不出位置，沿用上一次的；一次都没量到时用候选窗报过的锚点。
-    if (_draftPoint.x == 0 && _draftPoint.y == 0)
+    // 刚改过文字的应用常常还量不出位置：候选窗刚才就在这里，用它的锚点。上一次量到的可能是另一个输入框，只在没有锚点时用；(100,100) 是还没量过的初值。
+    const bool anchored = Global::Point[1] != Global::INVALID_Y && !(Global::Point[0] == 100 && Global::Point[1] == 100);
+    if (!measured && (anchored || (_draftPoint.x == 0 && _draftPoint.y == 0)))
     {
         _draftPoint = POINT{Global::Point[0], Global::Point[1]};
     }

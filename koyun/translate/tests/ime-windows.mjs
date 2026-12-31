@@ -80,6 +80,7 @@ try {
       const get = () => w.locator(id).evaluate((e) => e.value ?? e.innerText); await w.click(id); await wait(800);
       act("web-type nihao "); const up = await until(visible); await wait(1500); shot(`edge-${id.slice(1)}`); const at = act("float").split(" ").map(Number);
       check(up && (await get()).trim() === "", `Edge ${what}：浮窗出现，中文没进网页`, [act("float"), await get()]); check(at[4] > 200, `Edge ${what}：深色网页配浅色浮窗`, at);
+      const top = await w.locator(id).evaluate((e) => screenY + outerHeight - innerHeight + e.getBoundingClientRect().top); check(at[1] > top && at[1] < top + 70, `Edge ${what}：浮窗在这个框的光标下面`, [at, top]);
       const before = await w.evaluate(() => [sent.length, ups]); act("web-type {ENTER}"); await until(async () => (await get()).includes("Hello there")); await wait(500);
       check((await get()).trim() === "Hello there" && JSON.stringify(await w.evaluate(() => [sent.length, ups])) === JSON.stringify(before), `Edge ${what}：填进译文，网页没收到 Enter`, [await get(), before, await w.evaluate(() => [sent.length, ups])]);
       act("web-type {ENTER}"); check(await until(async () => (await w.evaluate(() => sent.at(-1)))?.trim() === "Hello there"), `Edge ${what}：再按 Enter 网页发送译文`, await w.evaluate(() => sent));
