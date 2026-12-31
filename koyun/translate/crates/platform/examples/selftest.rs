@@ -124,11 +124,14 @@ mod imp {
             // `~{ENTER}`：手快的人，Shift 和 Enter 几乎同时按下又松开。
             let quick = rest.starts_with("~{");
             let mut shift = quick || rest.starts_with("+{");
+            // `^v`：按着 Ctrl。
+            let ctrl = rest.len() > 1 && rest.starts_with('^');
+            if ctrl { rest = &rest[1..]; }
             if shift {
                 rest = &rest[1..];
             }
             let (key, n) = if let Some(end) = rest.strip_prefix('{').and_then(|r| r.find('}')) {
-                (match &rest[1..=end] { "ENTER" => VK_RETURN, "SPACE" => VK_SPACE, "ESC" => VK_ESCAPE, "BACK" => VK_BACK, "LEFT" => VK_LEFT, k => panic!("未知按键 {k}") }, end + 2)
+                (match &rest[1..=end] { "ENTER" => VK_RETURN, "SPACE" => VK_SPACE, "ESC" => VK_ESCAPE, "BACK" => VK_BACK, "LEFT" => VK_LEFT, "SHIFT" => VK_SHIFT, "TAB" => VK_TAB, k => panic!("未知按键 {k}") }, end + 2)
             } else {
                 let c = rest.chars().next().unwrap();
                 shift |= "?!:()".contains(c);
@@ -136,7 +139,9 @@ mod imp {
             };
             // 人按 Shift 至少几十毫秒。
             if shift { press(VK_SHIFT, false); if !quick { sleep(Duration::from_millis(40)); } }
+            if ctrl { press(VK_CONTROL, false); }
             tap(key);
+            if ctrl { press(VK_CONTROL, true); }
             if shift { if !quick { sleep(Duration::from_millis(40)); } press(VK_SHIFT, true); }
             rest = &rest[n..];
             sleep(Duration::from_millis(25));
@@ -158,10 +163,13 @@ mod imp {
     }
 
     fn click(x: i32, y: i32) {
+        mouse(x, y, &[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP]);
+    }
+    fn mouse(x: i32, y: i32, events: &[MOUSE_EVENT_FLAGS]) {
         unsafe {
             let _ = SetCursorPos(x, y);
             sleep(Duration::from_millis(60));
-            for f in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+            for &f in events {
                 SendInput(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: f, ..Default::default() } } }], size_of::<INPUT>() as i32);
                 sleep(Duration::from_millis(50));
             }
@@ -170,7 +178,10 @@ mod imp {
     }
 
     /// 点浮窗里的一处：`source`、`target` 是那两行文字，`fill`、`original`、`cancel` 是下面的按钮。
+    /// 后面可以跟 `x2` 连点两下、`right` 点右键、`drag 另一处` 按住拖过去再松开。
     fn click_float(what: &str) {
+        let mut words = what.split(' ');
+        let (what, how, to) = (words.next().unwrap(), words.next().unwrap_or(""), words.next().unwrap_or(""));
         unsafe {
             let h = FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()).unwrap();
             let mut r = RECT::default();
@@ -178,7 +189,7 @@ mod imp {
             let (w, tall) = (r.right - r.left, r.bottom - r.top);
             let hit = |x: i32, y: i32| SendMessageW(h, WM_APP + 4, None, Some(LPARAM(((y << 16) | x) as isize))).0;
             let row = tall - 16 * tall / 96;
-            let (x, y) = match what {
+            let place = |what: &str| match what {
                 "source" => (40, tall / 5),
                 "target" => (40, tall / 2),
                 _ => {
@@ -187,8 +198,18 @@ mod imp {
                     (all[all.len() / 2], row)
                 }
             };
+            let (x, y) = place(what);
             println!("{} {x},{y} / {w}x{tall}", hit(x, y));
-            click(r.left + x, r.top + y);
+            match how {
+                "right" => mouse(r.left + x, r.top + y, &[MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP]),
+                "drag" => {
+                    let (x2, y2) = place(to);
+                    mouse(r.left + x, r.top + y, &[MOUSEEVENTF_LEFTDOWN]);
+                    mouse(r.left + x2, r.top + y2, &[MOUSEEVENTF_LEFTUP]);
+                }
+                "x2" => mouse(r.left + x, r.top + y, &[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP]),
+                _ => click(r.left + x, r.top + y),
+            }
         }
     }
 
@@ -286,6 +307,10 @@ mod imp {
                 click(r.left + 200, r.bottom - 20);
             },
             "read-2" => println!("{}", Win { child: Command::new("cmd").args(["/c", "exit"]).spawn().unwrap(), top: win.top, edit: unsafe { GetDlgItem(Some(win.top), 8) }.unwrap() }.text().replace("\r\n", "\n")),
+            _ if what.starts_with("move ") => unsafe {
+                let at: Vec<i32> = what[5..].split(' ').map(|n| n.parse().unwrap()).collect();
+                let _ = SetWindowPos(win.top, None, at[0], at[1], 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            },
             "minimize" => unsafe { let _ = ShowWindow(win.top, SW_MINIMIZE); },
             "restore" => { unsafe { let _ = ShowWindow(win.top, SW_RESTORE); } focus(win.top) }
             "read" => println!("{}", win.text().replace("\r\n", "\n")),

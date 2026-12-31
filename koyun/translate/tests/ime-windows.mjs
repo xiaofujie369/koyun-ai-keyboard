@@ -105,6 +105,36 @@ async function switching() {
     } finally { await edge.close(); }
   });
 }
+/** 不看说明的人：连点、右键、点错再拖走、不耐烦地一直按、中英混打、打错回头改、贴着屏幕边、句子特别长。 */
+async function human() {
+  toggle(); await wait(1200); const draft = async (what) => { act(`type ${what}`); return until(visible); };
+  const step = async (name, f) => { try { await f(); } catch (e) { check(false, `${name}：中断`, e.message); } slow = 0; shot(`h-${name}`); await wipe(); };
+  const is = async (want, what, ms = 4000) => check(await until(() => text() === want, ms), what, [text(), act("float"), seen.at(-1)?.text]);
+  const stays = async (want, what) => { await wait(1200); check(text() === want, what, [text(), act("float")]); };
+  await step("click", async () => {
+    await draft("nihao "); await wait(1500); act("click-float original x2"); await is("你好", "连点两下“填原文”"); await stays("你好", "连点两下：只填一次"); await wipe();
+    await draft("nihao "); await wait(1500); act("click-float fill x2"); await is("Hello there", "连点两下“填译文”"); await stays("Hello there", "连点两下：没有填两遍，也没有发送"); await wipe();
+    await draft("nihao "); await wait(1500); act("click-float original right"); await wait(500); check(text() === "" && visible(), "点右键：什么都不发生，那句还在", [text(), act("float")]);
+    act("click-float fill drag original"); await wait(1200); check(["", "Hello there"].includes(text()), "按在“填译文”上滑到别处再松开：不会填成别的", text()); await wipe();
+    await draft("nihao "); await wait(1500); act("click-float original"); await is("你好", "点完按钮"); act("keys shijie "); check(await until(visible, 3000), "点完按钮不用再点输入框，接着就能打", [text(), act("float")]); await wait(1200); act("keys {ENTER}"); await is("你好Hello there, world", "接在后面填"); });
+  await step("composing", async () => {
+    await draft("nihao "); await wait(1200); act("keys shij"); await wait(500); shot("h-composing-before"); act("click-float original"); await wait(1200); const t = text();
+    check(/^你好/.test(t) && !/Hello/.test(t), "下一个词拼到一半就点“填原文”：填的是中文", [t, act("float")]); });
+  await step("impatient", async () => {
+    slow = 1500; await draft("nihao "); for (let i = 0; i < 4; i++) { act("keys {ENTER}"); await wait(120); } await is("Hello there", "等不及连按四下 Enter：只填一次", 6000); await stays("Hello there", "连按 Enter：没有误发"); await wipe();
+    await draft("nihao "); await wait(1000); act("keys {ENTER}"); const end = Date.now() + 6000; while (!text() && Date.now() < end) act("keys {ENTER}"); await wait(800); check(text() === "Hello there", "一直按 Enter 直到译文出来：最后那一下不会把消息发出去", text()); });
+  await step("mixed", async () => {
+    await draft("nihao "); act("keys {SHIFT}"); await wait(300); act("keys abc 15"); act("keys {SHIFT}"); await wait(300); act("keys shijie "); await wait(1500); act("type +{ENTER}"); await is("你好abc 15世界", "中间按 Shift 打英文和数字"); await wipe();
+    await draft("nihao "); for (let i = 0; i < 3; i++) act("keys {BACK}"); await wait(400); check(!visible(), "退格退过头：浮窗收起", act("float")); check(await draft("shijie "), "退格退光了重新打"); act("type +{ENTER}"); await is("世界", "重新打的那句"); });
+  await step("oldtext", async () => {
+    act("keys nihao "); await wait(900); act("keys +{ENTER}"); await is("你好", "先有一句"); await draft("shijie "); await wait(1200); act("keys {ENTER}"); await is("你好Hello there, world", "接在已有文字后面"); act("keys ^z"); await wait(600); check(!/ACP/.test(text()), "Ctrl+Z 不会出乱子", text()); });
+  await step("long", async () => {
+    for (let i = 0; i < 24; i++) act("keys nihaoshijie "); await until(visible); await wait(1500); shot("h-long-open"); const all = "你好世界".repeat(24), f = act("float").split(" ").map(Number);
+    check(f[0] >= 0 && f[1] >= 0 && f[2] <= 1024 && f[3] <= 768, "很长的一句：浮窗没有出屏幕", f); act("click-float original"); await is(all, "很长的一句：点“填原文”一字不少", 8000); });
+  await step("corner", async () => {
+    act("move 700 600"); await wait(800); await draft("nihao "); await wait(1500); shot("h-corner-open"); const f = act("float").split(" ").map(Number); check(f[2] <= 1024 && f[3] <= 768, "窗口在屏幕右下角：浮窗完整露出来", f);
+    act("click-float original"); await is("你好", "在屏幕角落点“填原文”"); await wipe(); await draft("nihao "); await wait(1500); act("move 60 60"); await wait(900); act("keys {ENTER}"); await is("Hello there", "写到一半挪了窗口：照样能填"); });
+}
 /** 安装好的设置窗口：打字设置真的写进输入法，关掉后不留进程。 */
 async function settingsWindow() {
   const { chromium } = await import("playwright-core"); const reg = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard')"; const exe = path.join(path.dirname(ps(`${reg}.ServerPath`).trim()), "KoyunTranslate.exe"); const prefs = path.join(ps(`${reg}.DataDir`).trim(), "preferences.json");
@@ -133,7 +163,7 @@ try {
   check(ready, "翻译关着：和普通输入法一样直接上屏", text()); shot("1-plain"); if (!ready) throw new Error("输入法没有打出中文");
   check(!visible() && seen.length === 0, "翻译关着：没有浮窗，没有联网", act("float")); await clear();
 
-  if (process.env.KOYUN_SUITE === "switch") { await switching(); } else {
+  if (process.env.KOYUN_SUITE === "switch") { await switching(); } else if (process.env.KOYUN_SUITE === "human") { await human(); } else {
   toggle(); await wait(1200);
   act("type nihao "); check(await until(visible), "打开翻译：打完字出现浮窗", act("float"));
   check(text() === "", "中文没有进输入框", text());

@@ -276,7 +276,7 @@ jobs:
           ./platforms/windows/installer/tests/install-smoke.ps1 -Installer "dist/KoyunKeyboard_Setup_v$version.exe" -Edition $env:EDITION
   typing:
     name: 真键盘打字 ${{ matrix.suite }}
-    strategy: {fail-fast: false, matrix: {suite: "${{ fromJSON(inputs.tutorial && '[\"tutorial\"]' || '[\"basic\",\"switch\"]') }}"}}
+    strategy: {fail-fast: false, matrix: {suite: "${{ fromJSON(inputs.tutorial && '[\"tutorial\"]' || '[\"basic\",\"switch\",\"human\"]') }}"}}
     needs: [panel, package]
     if: ${{ !cancelled() && (inputs.installer_run != '' || needs.package.result == 'success') }}
     permissions: {contents: read, actions: read}
