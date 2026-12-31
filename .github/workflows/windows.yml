@@ -292,7 +292,7 @@ jobs:
         with: {name: installer, path: dist, run-id: "${{ inputs.installer_run || github.run_id }}", github-token: "${{ github.token }}"}
       - name: 编译测试助手
         working-directory: koyun/translate
-        run: cargo build --locked -p koyun-platform --example selftest
+        run: npm ci && cargo build --locked -p koyun-platform --example selftest
       - name: 安装
         shell: pwsh
         run: |

@@ -27,11 +27,19 @@ act(`key-set ${origin} k-e2e-secret`);
 
 // 和用户在 Windows 设置里把它设成默认输入法一样，新开的程序就用它。
 console.log(ps(`Set-WinDefaultInputMethodOverride -InputTip '0804:{83E8945E-9AC1-5783-A762-999755F96AC3}{27FA6526-217F-5FA0-9589-6A4449031C6F}'; if (-not (Get-Process ctfmon -ErrorAction SilentlyContinue)) { 'ctfmon 没在运行，启动它'; Start-Process ctfmon }; Get-WinDefaultInputMethodOverride | Out-String`));
-if (process.env.KOYUN_IME_PROBE) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $f = "$d\\preferences.json"; Stop-Process -Name MetasequoiaImeServer,msime-client-settings -Force -ErrorAction SilentlyContinue; if (Test-Path $f) { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json; ($j | ConvertTo-Json -Depth 3).Substring(0, 600); $j.preferences | Add-Member -Force diagnostic_log ([pscustomobject]@{server=$true; tsf=$true}); [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 50 -Compress)) } else { "没有 $f" }`));
+if (process.env.KOYUN_IME_PROBE) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $f = "$d\\preferences.json"; for ($i = 0; $i -lt 40 -and -not (Test-Path $f); $i++) { Start-Sleep 1 }; Stop-Process -Name MetasequoiaImeServer,msime-client-settings -Force -ErrorAction SilentlyContinue; if (Test-Path $f) { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json; ($j | ConvertTo-Json -Depth 3).Substring(0, 600); $j.preferences | Add-Member -Force diagnostic_log ([pscustomobject]@{server=$true; tsf=$true}); [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 50 -Compress)) } else { "没有 $f" }`));
 const loaded = () => ps(`(Get-Process selftest).Modules.FileName -match 'MetasequoiaImeTsf'`).trim();
 
+if (process.env.KOYUN_IME_PROBE) {
+  const { chromium } = await import("playwright-core");
+  const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=80,60", "--window-size=900,640"] });
+  const w = await edge.newPage(); await w.setContent(`<title>KoyunWebTest</title><textarea id=a rows=5 cols=50></textarea>`); await w.click("#a");
+  for (let i = 0; i < 3; i++) { act("web-type nihao"); await wait(1500); shot(`edge-${i}`); act("web-type {SPACE}"); await wait(1500); console.log("Edge:", JSON.stringify(await w.locator("#a").inputValue())); }
+  await edge.close();
+}
+
 let target;
-const open = async (kind) => { target?.kill(); await wait(400); target = spawn(helper, ["--target", kind], { stdio: "inherit" }); await until(() => { act("focus"); return act("focused") === "true"; }, 15000); await wait(1500); check(await until(loaded, 20000), "输入法已加载进目标程序", ps(`(Get-Process selftest).Modules.ModuleName -join ' '`)); };
+const open = async (kind) => { target?.kill(); await wait(400); target = spawn(helper, ["--target", kind], { stdio: "inherit" }); await until(() => { act("focus"); return act("focused") === "true"; }, 15000); await wait(1500); check(await until(loaded, 20000), "输入法已加载进目标程序", ps(`(Get-Process selftest).Modules.ModuleName -join ' '`)); await wait(6000); };
 const text = () => act("read"); const visible = () => /^-?\d+ /.test(act("float"));
 const clear = async () => { const n = text().length; for (let i = 0; i < n; i++) act("type {BACK}"); await until(() => !text()); };
 const toggle = () => act("hotkey-input");

@@ -65,12 +65,17 @@ mod imp {
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 if m.message == WM_TIMER && m.hwnd == top {
                     let _ = KillTimer(Some(top), m.wParam.0);
-                    if m.wParam.0 == 1 {
-                        use_koyun_ime();
-                        SetTimer(Some(top), 2, 4000, None);
-                    } else {
-                        println!("文本服务：{}", text_service_state().unwrap_or_else(|e| e.to_string()));
+                    let step = m.wParam.0;
+                    let state = || text_service_state().unwrap_or_else(|e| e.to_string());
+                    match step {
+                        1 => use_koyun_ime(),
+                        2 => { let _ = SetFocus(None); let _ = SetFocus(Some(edit)); }
+                        3 => { let _ = ShowWindow(top, SW_MINIMIZE); let _ = ShowWindow(top, SW_RESTORE); let _ = SetForegroundWindow(top); let _ = SetFocus(Some(edit)); }
+                        4 => { println!("启用 TSF：{:?}", activate_tsf()); let _ = SetFocus(None); let _ = SetFocus(Some(edit)); }
+                        _ => {}
                     }
+                    println!("文本服务 {step}：{}", state());
+                    if step < 5 { SetTimer(Some(top), step + 1, 1200, None); }
                 }
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
@@ -87,6 +92,14 @@ mod imp {
         let mut now = TF_INPUTPROCESSORPROFILE::default();
         let got = m.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut now);
         println!("启用输入法：{r:?}，当前 {got:?} {:?} 语言 {:#x}", now.clsid, now.langid);
+    }
+
+    unsafe fn activate_tsf() -> windows::core::Result<u32> {
+        use windows::Win32::{System::Com::*, UI::TextServices::*};
+        let m: ITfThreadMgr = CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)?;
+        let id = m.Activate();
+        std::mem::forget(m);
+        id
     }
 
     /// 本线程的输入法状态：有没有焦点文档，键盘是开（中文）还是关（英文），有没有被停用。
@@ -182,6 +195,7 @@ mod imp {
                 "focused" => println!("{}", unsafe { GetForegroundWindow() } == h),
                 "input" => { focus(h); chord(VK_SPACE) }
                 "reverse" => { focus(h); chord(VK_T) }
+                _ if k.starts_with("type ") => { focus(h); type_keys(&k[5..]) }
                 _ => panic!("未知动作"),
             }
             return;
