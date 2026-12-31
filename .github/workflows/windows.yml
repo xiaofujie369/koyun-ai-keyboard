@@ -302,6 +302,7 @@ jobs:
       - name: 打字
         timeout-minutes: 12
         working-directory: koyun/translate
+        env: {KOYUN_IME_PROBE: "${{ inputs.installer_run }}"}
         run: node tests/ime-windows.mjs ../../helper/selftest.exe
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

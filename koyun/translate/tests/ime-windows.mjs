@@ -33,6 +33,12 @@ const toggle = () => act("hotkey-input");
 try {
   await open("ime");
   // 第一次用，输入法服务和词库要启动；等到能打出中文为止。
+  if (process.env.KOYUN_IME_PROBE) {
+    // 逐键看现场：编辑框里有什么、谁在前台、输入法 DLL 有没有进目标程序。
+    const see = (k) => console.log(`${k}: ${JSON.stringify(text())} focused=${act("focused")}`);
+    console.log(ps(`Get-Process selftest | ForEach-Object { $_.Modules | Where-Object { $_.FileName -match 'Koyun|Metasequoia|msime' } | ForEach-Object { $_.FileName } }; [IO.Directory]::GetFiles('\\\\.\\pipe\\') | Where-Object { $_ -match 'koyun|msime|metaseq|fany' }`));
+    for (let round = 0; round < 3; round++) { for (const k of ["n", "i", "h", "a", "o", "{SPACE}"]) { act(`type ${k}`); await wait(600); see(k); if ("no{SPACE}".includes(k)) shot(`probe-${round}-${k.replace(/\W/g, "")}`); } await wait(3000); see("停 3 秒"); act("type {ESC}"); await clear(); await wait(4000); }
+  }
   const ready = await until(async () => { act("type nihao "); await wait(700); const t = text(); if (t === "你好") return true; act("type {ESC}"); await clear(); await wait(1500); }, 90000);
   check(ready, "翻译关着：和普通输入法一样直接上屏", text()); shot("1-plain"); if (!ready) throw new Error("输入法没有打出中文");
   check(!visible() && seen.length === 0, "翻译关着：没有浮窗，没有联网", act("float")); await clear();
@@ -65,7 +71,7 @@ try {
 } catch (e) { check(false, "流程中断", e.message); }
 finally {
   shot("end");
-  if (failed) console.log(ps(`Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-WinUserLanguageList | Out-String; Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\\Koyun*","$env:APPDATA\\Koyun*" -Include *.log | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }`));
+  if (failed) console.log(ps(`Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-WinUserLanguageList | Out-String; Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA","$env:APPDATA","$env:ProgramData" -Include server.log,watchdog.log,tsf*.log | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }`));
   target?.kill(); server.close();
 }
 console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);
