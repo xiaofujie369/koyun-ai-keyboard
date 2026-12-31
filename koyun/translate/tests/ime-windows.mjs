@@ -5,7 +5,7 @@ const helper = path.resolve(process.argv[2]); const data = path.join(process.env
 let failed = 0; const check = (ok, what, got = "") => { console.log(ok ? "ok  " : "FAIL", what, ok ? "" : JSON.stringify(got)); if (!ok) failed++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { let v; try { v = await f(); } catch {} if (v || Date.now() > end) return v; await wait(60); } };
-const act = (what) => execFileSync(helper, ["--do", what], { encoding: "utf8" }).trimEnd();
+const act = (what) => execFileSync(helper, ["--do", what], { encoding: "utf8" }).replace(/\r?\n$/, "");
 const ps = (c) => { try { return execFileSync("powershell", ["-NoProfile", "-Command", c], { encoding: "utf8", timeout: 40000 }); } catch (e) { return String(e.message); } };
 const shot = (name) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); New-Item -Force -ItemType Directory '${shots}' | Out-Null; $i.Save('${shots}\\${name}.png')`);
 
@@ -25,8 +25,12 @@ fs.mkdirSync(data, { recursive: true });
 fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ providers: [{ id: "e2e", name: "e2e", base_url: `${origin}/v1` }], routes: { translate: { provider: "e2e", model: "fast" } } }));
 act(`key-set ${origin} k-e2e-secret`);
 
+// 和用户在 Windows 设置里把它设成默认输入法一样，新开的程序就用它。
+console.log(ps(`Set-WinDefaultInputMethodOverride -InputTip '0804:{83E8945E-9AC1-5783-A762-999755F96AC3}{27FA6526-217F-5FA0-9589-6A4449031C6F}'; if (-not (Get-Process ctfmon -ErrorAction SilentlyContinue)) { 'ctfmon 没在运行，启动它'; Start-Process ctfmon }; Get-WinDefaultInputMethodOverride | Out-String`));
+const loaded = () => ps(`(Get-Process selftest).Modules.FileName -match 'MetasequoiaImeTsf'`).trim();
+
 let target;
-const open = async (kind) => { target?.kill(); await wait(400); target = spawn(helper, ["--target", kind], { stdio: "inherit" }); await until(() => { act("focus"); return act("focused") === "true"; }, 15000); await wait(1500); };
+const open = async (kind) => { target?.kill(); await wait(400); target = spawn(helper, ["--target", kind], { stdio: "inherit" }); await until(() => { act("focus"); return act("focused") === "true"; }, 15000); await wait(1500); check(await until(loaded, 20000), "输入法已加载进目标程序", ps(`(Get-Process selftest).Modules.ModuleName -join ' '`)); };
 const text = () => act("read"); const visible = () => /^-?\d+ /.test(act("float"));
 const clear = async () => { const n = text().length; for (let i = 0; i < n; i++) act("type {BACK}"); await until(() => !text()); };
 const toggle = () => act("hotkey-input");
@@ -34,10 +38,9 @@ try {
   await open("ime");
   // 第一次用，输入法服务和词库要启动；等到能打出中文为止。
   if (process.env.KOYUN_IME_PROBE) {
-    // 逐键看现场：编辑框里有什么、谁在前台、输入法 DLL 有没有进目标程序。
+    // 逐键看现场：编辑框里有什么、谁在前台。
     const see = (k) => console.log(`${k}: ${JSON.stringify(text())} focused=${act("focused")}`);
-    console.log(ps(`Get-Process selftest | ForEach-Object { $_.Modules | Where-Object { $_.FileName -match 'Koyun|Metasequoia|msime' } | ForEach-Object { $_.FileName } }; [IO.Directory]::GetFiles('\\\\.\\pipe\\') | Where-Object { $_ -match 'koyun|msime|metaseq|fany' }`));
-    for (let round = 0; round < 3; round++) { for (const k of ["n", "i", "h", "a", "o", "{SPACE}"]) { act(`type ${k}`); await wait(600); see(k); if ("no{SPACE}".includes(k)) shot(`probe-${round}-${k.replace(/\W/g, "")}`); } await wait(3000); see("停 3 秒"); act("type {ESC}"); await clear(); await wait(4000); }
+    for (let round = 0; round < 1; round++) { for (const k of ["n", "i", "h", "a", "o", "{SPACE}"]) { act(`type ${k}`); await wait(600); see(k); if ("no{SPACE}".includes(k)) shot(`probe-${round}-${k.replace(/\W/g, "")}`); } await wait(3000); see("停 3 秒"); act("type {ESC}"); await clear(); await wait(4000); }
   }
   const ready = await until(async () => { act("type nihao "); await wait(700); const t = text(); if (t === "你好") return true; act("type {ESC}"); await clear(); await wait(1500); }, 90000);
   check(ready, "翻译关着：和普通输入法一样直接上屏", text()); shot("1-plain"); if (!ready) throw new Error("输入法没有打出中文");

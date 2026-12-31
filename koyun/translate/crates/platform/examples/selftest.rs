@@ -45,9 +45,6 @@ mod imp {
             }
         }
         unsafe {
-            if kind.starts_with("ime") {
-                use_koyun_ime();
-            }
             let class = w!("KoyunSelfTest");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class, ..Default::default() });
             let title = HSTRING::from(format!("KoyunSelfTest-{kind}"));
@@ -60,8 +57,16 @@ mod imp {
             let edit = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), PCWSTR::null(), WS_CHILD | WS_VISIBLE | style, 0, 0, 480, 260, Some(top), Some(HMENU(7 as *mut _)), None, None).unwrap();
             let _ = SetForegroundWindow(top);
             let _ = SetFocus(Some(edit));
+            if kind.starts_with("ime") {
+                // 窗口拿到焦点、消息循环转起来以后再切换，和用户按 Win+空格 的时机一样。
+                SetTimer(Some(top), 1, 700, None);
+            }
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
+                if m.message == WM_TIMER && m.hwnd == top {
+                    let _ = KillTimer(Some(top), 1);
+                    use_koyun_ime();
+                }
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
             }
@@ -71,10 +76,12 @@ mod imp {
     /// 本线程改用装好的 Koyun 输入法（GUID 见 shared/contracts/msime_edition.h）。
     unsafe fn use_koyun_ime() {
         use windows::Win32::{System::Com::*, UI::TextServices::*};
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let m: ITfInputProcessorProfileMgr = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER).unwrap();
         let r = m.ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, 0x0804, &IME_CLSID, &IME_PROFILE, HKL::default(), TF_IPPMF_FORSESSION | TF_IPPMF_ENABLEPROFILE | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE);
-        println!("启用输入法：{r:?}");
+        let mut now = TF_INPUTPROCESSORPROFILE::default();
+        let got = m.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut now);
+        println!("启用输入法：{r:?}，当前 {got:?} {:?} 语言 {:#x}", now.clsid, now.langid);
     }
 
     /// 真键盘事件：字母数字和标点按美式键盘，`{ENTER}` 这样的写特殊键，`+{ENTER}` 是 Shift+Enter。
