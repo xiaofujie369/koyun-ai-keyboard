@@ -105,6 +105,11 @@ private:
   // 用户按了 Enter，等译文。pending_ 是正要填的文字，管道忙就下一轮再试；sent_ 是已经交出去、等 TIP 回话的。
   bool committing_ = false;
   std::wstring pending_, sent_;
+  // 应用偶尔不收（例如网页刚刷新）：没有回话就再送。TIP 填过以后草稿就空了，重送不会填两遍。
+  std::uint64_t sent_at_ = 0;
+  int tries_ = 0;
+  // pending_ 是用户用鼠标点的，不是等来的译文。
+  bool clicked_ = false;
   std::optional<Box> candidates_;
   std::uint64_t due_at_ = 0;
   bool light_ = true;

@@ -264,16 +264,27 @@ HRESULT CMetasequoiaIME::_FinishDraft(TfEditCookie ec, _In_ ITfContext *pContext
 HRESULT CMetasequoiaIME::_HandleKoyunTranslation(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload)
 {
     // 第一个单元是草稿的版本号：之后又打了字、删了字或换了窗口，这份译文就不是用户看着的那一句了。
-    if (payload.size() < 2 || _IsComposing() || !_DraftHere() ||
-        static_cast<uint16_t>(payload.front()) != _draftRevision)
+    const bool clicked = payload.size() > 2 && payload[1] == koyun::draft_clicked;
+    const std::wstring text = payload.size() < 2 ? std::wstring() : payload.substr(clicked ? 2 : 1);
+    if (text.empty() || !_DraftHere() || static_cast<uint16_t>(payload.front()) != _draftRevision ||
+        (_IsComposing() && !clicked))
     {
         return S_OK;
     }
-    if (payload.size() == 2 && payload[1] == koyun::draft_cancelled)
+    if (_IsComposing())
+    {
+        // 下一个词拼到一半就点了浮窗：和按 Esc 一样丢掉这几个字母，再填浮窗里那一句。
+        (void)_HandleCancel(ec, pContext);
+        if (_IsComposing() || !_DraftHere())
+        {
+            return S_OK;
+        }
+    }
+    if (text.size() == 1 && text[0] == koyun::draft_cancelled)
     {
         _draftText.clear();
         _SendDraft(0);
         return S_OK;
     }
-    return _FinishDraft(ec, pContext, payload.substr(1));
+    return _FinishDraft(ec, pContext, text);
 }

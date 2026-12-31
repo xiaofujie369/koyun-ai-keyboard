@@ -113,13 +113,15 @@ async function human() {
   const stays = async (want, what) => { await wait(1200); check(text() === want, what, [text(), act("float")]); };
   await step("click", async () => {
     await draft("nihao "); await wait(1500); act("click-float original x2"); await is("你好", "连点两下“填原文”"); await stays("你好", "连点两下：只填一次"); await wipe();
-    await draft("nihao "); await wait(1500); act("click-float fill x2"); await is("Hello there", "连点两下“填译文”"); await stays("Hello there", "连点两下：没有填两遍，也没有发送"); await wipe();
+    await draft("nihao "); await wait(1500); act("click-float fill x2"); await is("Hello there", "连点两下“填译文”"); await stays("Hello there", "连点两下：没有填两遍，也没有发送"); act("keys shijie "); await until(visible); await wait(1200); act("keys +{ENTER}"); await is("Hello there世界", "连点以后接着打：接在后面，光标没被挪走"); await wipe();
     await draft("nihao "); await wait(1500); act("click-float original right"); await wait(500); check(text() === "" && visible(), "点右键：什么都不发生，那句还在", [text(), act("float")]);
     act("click-float fill drag original"); await wait(1200); check(["", "Hello there"].includes(text()), "按在“填译文”上滑到别处再松开：不会填成别的", text()); await wipe();
     await draft("nihao "); await wait(1500); act("click-float original"); await is("你好", "点完按钮"); act("keys shijie "); check(await until(visible, 3000), "点完按钮不用再点输入框，接着就能打", [text(), act("float")]); await wait(1200); act("keys {ENTER}"); await is("你好Hello there, world", "接在后面填"); });
   await step("composing", async () => {
     await draft("nihao "); await wait(1200); act("keys shij"); await wait(500); shot("h-composing-before"); act("click-float original"); await wait(1200); const t = text();
-    check(/^你好/.test(t) && !/Hello/.test(t), "下一个词拼到一半就点“填原文”：填的是中文", [t, act("float")]); });
+    check(/^你好/.test(t) && !/Hello/.test(t), "下一个词拼到一半就点“填原文”：填的是中文", [t, act("float")]);
+    act("keys shijie "); await until(visible); await wait(1200); act("keys +{ENTER}"); await is("你好世界", "丢掉的字母不会混进下一个词"); await wipe();
+    slow = 1500; await draft("nihao "); act("keys {ENTER}"); act("keys shij"); await wait(2500); act("keys ie "); await wait(2500); check(!/shij/.test(text()) && (visible() || /世界|world/.test(text())), "等译文时接着拼下一个词：拼到一半不会被打断", [text(), act("float")]); });
   await step("impatient", async () => {
     slow = 1500; await draft("nihao "); for (let i = 0; i < 4; i++) { act("keys {ENTER}"); await wait(120); } await is("Hello there", "等不及连按四下 Enter：只填一次", 6000); await stays("Hello there", "连按 Enter：没有误发"); await wipe();
     await draft("nihao "); await wait(1000); act("keys {ENTER}"); const end = Date.now() + 6000; while (!text() && Date.now() < end) act("keys {ENTER}"); await wait(800); check(text() === "Hello there", "一直按 Enter 直到译文出来：最后那一下不会把消息发出去", text()); });

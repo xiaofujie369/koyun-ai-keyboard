@@ -26,7 +26,7 @@ constexpr wchar_t kRegistryValue[] = L"TranslateMode";
 constexpr const wchar_t *kFont = L"Microsoft YaHei UI";
 // 停下来这么久才翻译，免得每个字都花一次钱。按 Enter 不等。
 constexpr std::uint64_t kPause = 650;
-constexpr std::size_t kMaxTranslation = 2048;
+constexpr std::size_t kMaxTranslation = 2047; // 通道上限 2048，留一个给“鼠标点的”标记
 
 // koyun_translate.dll 的接口，见 koyun/translate/crates/ime/src/lib.rs。
 enum Status { kDone = 0, kFailed = 1, kNeedsSetup = 2, kCancelled = 3, kAppDisabled = 4 };
@@ -76,6 +76,39 @@ std::optional<Box> window_box(HWND window) {
   if (!window || !IsWindowVisible(window) || !GetWindowRect(window, &r) || r.right - r.left < 8 || r.bottom - r.top < 8)
     return std::nullopt;
   return Box{r.left, r.top, r.right, r.bottom};
+}
+// 点一下浮窗就收起了，手快连点的第二下会落到底下的应用里，把光标挪到刚填的字中间。
+// 在原处留一块看不见的挡板，过了双击的时间就撤掉。
+LRESULT CALLBACK shield_procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_MOUSEACTIVATE)
+    return MA_NOACTIVATE;
+  if (message == WM_TIMER) {
+    DestroyWindow(window);
+    return 0;
+  }
+  return DefWindowProcW(window, message, w, l);
+}
+void shield(HWND over) {
+  RECT r{};
+  if (!GetWindowRect(over, &r))
+    return;
+  WNDCLASSEXW type{};
+  type.cbSize = sizeof(type);
+  type.lpfnWndProc = shield_procedure;
+  type.hInstance = GetModuleHandleW(nullptr);
+  type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+  type.lpszClassName = L"KoyunTranslateShield";
+  (void)RegisterClassExW(&type);
+  const HWND window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, type.lpszClassName, L"", WS_POPUP,
+                                      r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, type.hInstance, nullptr);
+  if (!window)
+    return;
+  // 全透明的窗口接不到鼠标，所以留 1/255。
+  if (!SetLayeredWindowAttributes(window, 0, 1, LWA_ALPHA) || !SetTimer(window, 1, GetDoubleClickTime(), nullptr)) {
+    DestroyWindow(window);
+    return;
+  }
+  ShowWindow(window, SW_SHOWNOACTIVATE);
 }
 } // namespace
 
@@ -292,6 +325,7 @@ void TranslateFloat::apply(DraftMessage message, const FocusLease &lease) {
   draft_ = std::move(message);
   committing_ = commit || (same && committing_);
   if (!same) {
+    tries_ = 0;
     pending_.clear();
     cancel_job();
     // 旧译文先淡着留在那里，免得窗口忽大忽小；它已经不能填了。
@@ -355,13 +389,14 @@ void TranslateFloat::drain_updates() {
 void TranslateFloat::deliver() {
   if (!lease_ || pending_.empty())
     return;
-  const auto result = callbacks_.deliver(*lease_, pending_, static_cast<wchar_t>(draft_.revision));
+  const auto result = callbacks_.deliver(*lease_, clicked_ ? draft_clicked + pending_ : pending_, static_cast<wchar_t>(draft_.revision));
   if (result == VoiceCompositionResult::Busy)
     return; // 下一轮再试
   committing_ = false;
-  if (result == VoiceCompositionResult::Sent)
-    sent_ = std::move(pending_);
-  pending_.clear();
+  sent_ = std::exchange(pending_, {});
+  sent_at_ = GetTickCount64();
+  if (++tries_ > 1 || result != VoiceCompositionResult::Sent)
+    note(result == VoiceCompositionResult::Sent ? "delivered again" : "delivery refused", draft_);
 }
 
 void TranslateFloat::tick() noexcept {
@@ -433,8 +468,13 @@ void TranslateFloat::step() {
     begin();
     show();
   }
-  if (committing_ && phase_ == Phase::Ready && pending_.empty())
+  if (committing_ && phase_ == Phase::Ready && pending_.empty()) {
     pending_ = translation_;
+    tries_ = 0;
+    clicked_ = false;
+  } else if (pending_.empty() && !sent_.empty() && tries_ < 8 && now - sent_at_ >= 300) {
+    pending_ = std::exchange(sent_, {});
+  }
   deliver();
   // 候选窗开合时让位；它关掉一小会儿没再打开，就回到光标下面。
   if (waiting_since_ || IsWindowVisible(window_)) {
@@ -539,6 +579,7 @@ void TranslateFloat::hover(Action action) {
 void TranslateFloat::perform(Action action) {
   if (!lease_ || draft_.text.empty())
     return;
+  tries_ = 0;
   switch (action) {
   case Action::None:
     return;
@@ -565,6 +606,9 @@ void TranslateFloat::perform(Action action) {
     }
     break;
   }
+  clicked_ = !pending_.empty();
+  if (clicked_)
+    shield(window_);
   deliver();
 }
 
