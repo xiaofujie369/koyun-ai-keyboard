@@ -17,19 +17,22 @@ const page = `<!doctype html><meta charset="utf-8"><title>KoyunWebTest</title>${
 <div id="chat"><header>Maria（示意聊天窗口）</header><div id="log"><span class="t">Hi! When can you ship the samples?</span></div><div id="bar"><textarea id="msg" placeholder="输入消息"></textarea><button id="send">发送</button></div></div><div id="key" hidden></div><div id="demo">真实输入法录屏；聊天窗口是示意</div>
 <script>send.onclick=()=>{const s=document.createElement("span");s.className="m";s.textContent=msg.value;log.append(s);msg.value=""};msg.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&!e.shiftKey){e.preventDefault();send.onclick()}}</script>`;
 const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=0,0", "--window-size=1280,720"] }), ctx = await edge.newContext({ viewport: null }), w = await ctx.newPage();
-const cdp = await ctx.newCDPSession(w), { windowId } = await cdp.send("Browser.getWindowForTarget"); await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } });
 await w.setContent(page); await w.click("#msg"); await wait(4000);
 const keys = (t) => w.evaluate((t) => { const k = document.getElementById("key"); k.hidden = !t; k.textContent = t ?? ""; }, t), msg = () => w.locator("#msg").inputValue(), up = () => /^-?\d+ /.test(act("float"));
 /** 一个键一个键打，像人一样。 */
 const type = async (t, ms = 130) => { for (const k of t.match(/\+?\{\w+\}|./g)) { act(`web-type ${k}`); await wait(ms); } };
 // 先不录，走一遍：输入法和词库要热起来，也确认打出来的字没错。
 const sentence = async (ms) => { for (const s of ["yangpin", "{SPACE}", "zhousi", "{SPACE}", "jichu", "{SPACE}", ",", "dagai", "{SPACE}", "wutian", "{SPACE}", "nengdao", "{SPACE}", "."]) await type(s, ms); };
-act("web-input"); await wait(1500); await sentence(60); await until(() => seen.at(-1)?.includes("样品周四寄出，大概五天能到。"), `试打的字不对：${seen.at(-1)}`).catch(async (e) => { ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=New-Object Drawing.Bitmap 1280,720; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${O}\\wrong.png')`); console.log(seen); throw e; });
-act("web-type {ESC}"); act("web-input"); await wait(2500);
+const snap = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=New-Object Drawing.Bitmap 1280,720; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${O}\\${n}.png')`);
+const clear = async () => { await w.fill("#msg", ""); await wait(300); };
+await until(async () => { act("web-type {ESC}"); await clear(); await type("nihao"); await wait(400); act("web-type {SPACE}"); await wait(700); return (await msg()) === "你好"; }, "输入法启动", 90000); await clear();
+const rehearse = async (n) => { act("web-input"); await wait(1500); await sentence(60); const had = seen.length; try { await until(() => seen.at(-1)?.includes("样品周四寄出，大概五天能到。") && up(), `${n}：试打的字不对`); } catch (e) { snap(`wrong-${n}`); console.log(n, seen, had, act("float"), JSON.stringify(await msg())); throw e; } act("web-type {ESC}"); act("web-input"); await wait(2500); seen.length = 0; };
+await rehearse("window");
+const cdp = await ctx.newCDPSession(w), { windowId } = await cdp.send("Browser.getWindowForTarget"); await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } }); await wait(3000); await w.click("#msg"); await wait(6000);
+await rehearse("fullscreen");
 const rec = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "gdigrab", "-draw_mouse", "0", "-framerate", "25", "-video_size", "1280x720", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", path.join(O, "windows.mkv")], { stdio: ["pipe", "inherit", "inherit"] });
 await until(() => fs.existsSync(path.join(O, "windows.mkv")), "开始录屏"); await wait(1500); const t0 = Date.now(), marks = [], len = JSON.parse(process.env.LEN ?? "{}");
 const step = async (key, f) => { marks.push({ key, at: (Date.now() - t0) / 1000 }); console.log(key); await Promise.all([wait((len[key] ?? 8) * 1000 + 500), f()]); };
-const snap = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=New-Object Drawing.Bitmap 1280,720; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${O}\\${n}.png')`);
 try {
   await step("open", async () => { await wait(1200); await keys("Win + 空格"); await wait(2600); await keys(); await wait(900); await keys("Ctrl + Alt + 空格"); act("web-input"); await wait(700); snap("11-open"); await wait(1500); await keys(); });
   await step("type", async () => { await sentence(110); await until(() => seen.at(-1)?.includes("五天能到。") && up(), "译文"); await wait(1900); snap("12-translated"); });
