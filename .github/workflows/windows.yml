@@ -296,7 +296,7 @@ jobs:
           Invoke-WebRequest https://ime.shy521.com/files/KoyunKeyboard_Setup_v0.2.1.exe -OutFile old.exe
           $o = Start-Process ./old.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru; "OLD exit $($o.ExitCode)"
           $exe = Get-ChildItem "$env:ProgramFiles/koyun-keyboard/server" -Filter MetasequoiaImeServer.exe -Recurse | Select-Object -First 1
-          if (-not (Get-Process MetasequoiaImeServer -ErrorAction Ignore)) { Start-Process $exe.FullName; Start-Sleep 8 }
+          if (-not (Get-Process MetasequoiaImeServer -ErrorAction Ignore)) { Start-Process $exe.FullName -ArgumentList "--production"; Start-Sleep 15 }
           $was = Get-Process MetasequoiaImeServer -ErrorAction Ignore; "OLD running: $($was.Id -join ' ')"
           if (-not $was) { throw "旧版没有跑起来" }
           $before = (Get-FileHash $exe.FullName).Hash
