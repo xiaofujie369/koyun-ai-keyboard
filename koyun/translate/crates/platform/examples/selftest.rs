@@ -54,7 +54,11 @@ mod imp {
             }
             // ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN，或 ES_PASSWORD
             let style = WINDOW_STYLE(if kind == "password" { 0x20 } else { 0x4 | 0x40 | 0x1000 });
-            let edit = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), PCWSTR::null(), WS_CHILD | WS_VISIBLE | style, 0, 0, 480, 260, Some(top), Some(HMENU(7 as *mut _)), None, None).unwrap();
+            let edit = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), PCWSTR::null(), WS_CHILD | WS_VISIBLE | style, 0, 0, 480, if kind.starts_with("ime") { 130 } else { 260 }, Some(top), Some(HMENU(7 as *mut _)), None, None).unwrap();
+            if kind.starts_with("ime") {
+                // 同一个窗口里的第二个输入框。
+                CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), PCWSTR::null(), WS_CHILD | WS_VISIBLE | WS_BORDER | style, 0, 132, 480, 120, Some(top), Some(HMENU(8 as *mut _)), None, None).unwrap();
+            }
             let _ = SetForegroundWindow(top);
             let _ = SetFocus(Some(edit));
             if kind.starts_with("ime") {
@@ -118,7 +122,9 @@ mod imp {
     fn type_keys(text: &str) {
         let mut rest = text;
         while !rest.is_empty() {
-            let mut shift = rest.starts_with("+{");
+            // `~{ENTER}`：手快的人，Shift 和 Enter 几乎同时按下又松开。
+            let quick = rest.starts_with("~{");
+            let mut shift = quick || rest.starts_with("+{");
             if shift {
                 rest = &rest[1..];
             }
@@ -130,9 +136,9 @@ mod imp {
                 (match c { ' ' => VK_SPACE, ',' => VK_OEM_COMMA, '.' => VK_OEM_PERIOD, '?' => VK_OEM_2, ':' => VK_OEM_1, '!' => VK_1, '(' => VK_9, ')' => VK_0, c => VIRTUAL_KEY(c.to_ascii_uppercase() as u16) }, c.len_utf8())
             };
             // 人按 Shift 至少几十毫秒。
-            if shift { press(VK_SHIFT, false); sleep(Duration::from_millis(40)); }
+            if shift { press(VK_SHIFT, false); if !quick { sleep(Duration::from_millis(40)); } }
             tap(key);
-            if shift { sleep(Duration::from_millis(40)); press(VK_SHIFT, true); }
+            if shift { if !quick { sleep(Duration::from_millis(40)); } press(VK_SHIFT, true); }
             rest = &rest[n..];
             sleep(Duration::from_millis(25));
         }
@@ -149,6 +155,27 @@ mod imp {
             let p = GetPixel(dc, r.left + 6, (r.top + r.bottom) / 2).0;
             ReleaseDC(None, dc);
             println!("{} {} {} {} {}", r.left, r.top, r.right, r.bottom, p & 0xFF);
+        }
+    }
+
+    fn click(x: i32, y: i32) {
+        unsafe {
+            let _ = SetCursorPos(x, y);
+            sleep(Duration::from_millis(60));
+            for f in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+                SendInput(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: f, ..Default::default() } } }], size_of::<INPUT>() as i32);
+                sleep(Duration::from_millis(50));
+            }
+        }
+        sleep(Duration::from_millis(200));
+    }
+
+    /// 点浮窗里从上往下百分之几的地方。
+    fn click_float(percent: i32) {
+        unsafe {
+            let mut r = RECT::default();
+            GetWindowRect(FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()).unwrap(), &mut r).unwrap();
+            click(r.left + 40, r.top + (r.bottom - r.top) * percent / 100);
         }
     }
 
@@ -192,6 +219,7 @@ mod imp {
             let h = browser();
             match k {
                 "focused" => println!("{}", unsafe { GetForegroundWindow() } == h),
+                "focus" => focus(h),
                 "input" => { focus(h); chord(VK_SPACE) }
                 "reverse" => { focus(h); chord(VK_T) }
                 _ if k.starts_with("type ") => { focus(h); type_keys(&k[5..]) }
@@ -206,12 +234,43 @@ mod imp {
         if what == "float" {
             return float();
         }
+        if let Some(p) = what.strip_prefix("click-float ") {
+            return click_float(p.parse().unwrap());
+        }
+        if what == "popup" {
+            // 旧的翻译弹窗出来了没有。
+            unsafe extern "system" fn each(h: HWND, out: LPARAM) -> windows::core::BOOL {
+                let mut b = [0u16; 64];
+                let n = unsafe { GetWindowTextW(h, &mut b) } as usize;
+                if unsafe { IsWindowVisible(h) }.as_bool() && String::from_utf16_lossy(&b[..n]) == "Koyun 翻译" { unsafe { *(out.0 as *mut bool) = true } }
+                true.into()
+            }
+            let mut seen = false;
+            unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut seen as *mut _ as isize)); }
+            return println!("{seen}");
+        }
+        if what == "hotkey" {
+            // 不管前台是谁，直接按开关翻译的快捷键。
+            return chord(VK_SPACE);
+        }
+        // `b:` 开头的动作给第二个窗口。
+        let (second, what) = what.strip_prefix("b:").map_or((false, what), |w| (true, w));
         let find = |t| unsafe { FindWindowW(None, t) }.ok();
-        let top = find(w!("KoyunSelfTest-ime")).or_else(|| find(w!("KoyunSelfTest-ime-dark"))).or_else(|| find(w!("KoyunSelfTest-edit"))).expect("没有目标窗口");
+        let top = if second { find(w!("KoyunSelfTest-ime-b")) } else { None }.or_else(|| find(w!("KoyunSelfTest-ime"))).or_else(|| find(w!("KoyunSelfTest-ime-dark"))).or_else(|| find(w!("KoyunSelfTest-edit"))).expect("没有目标窗口");
         let win = std::mem::ManuallyDrop::new(Win { child: Command::new("cmd").args(["/c", "exit"]).spawn().unwrap(), top, edit: unsafe { GetDlgItem(Some(top), 7) }.unwrap() });
         match what {
             _ if what.starts_with("type ") => { focus(win.top); type_keys(&what[5..]) }
+            // 不先抢前台：人已经在这个窗口里了。
+            _ if what.starts_with("keys ") => type_keys(&what[5..]),
             "focus" => focus(win.top),
+            "click-1" | "click-2" => unsafe {
+                let mut r = RECT::default();
+                GetWindowRect(GetDlgItem(Some(win.top), if what == "click-1" { 7 } else { 8 }).unwrap(), &mut r).unwrap();
+                click(r.left + 200, r.bottom - 20);
+            },
+            "read-2" => println!("{}", Win { child: Command::new("cmd").args(["/c", "exit"]).spawn().unwrap(), top: win.top, edit: unsafe { GetDlgItem(Some(win.top), 8) }.unwrap() }.text().replace("\r\n", "\n")),
+            "minimize" => unsafe { let _ = ShowWindow(win.top, SW_MINIMIZE); },
+            "restore" => { unsafe { let _ = ShowWindow(win.top, SW_RESTORE); } focus(win.top) }
             "read" => println!("{}", win.text().replace("\r\n", "\n")),
             "focused" => println!("{}", unsafe { GetForegroundWindow() } == win.top),
             "hotkey-input" | "hotkey-reverse" => {

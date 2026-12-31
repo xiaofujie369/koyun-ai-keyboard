@@ -35,6 +35,72 @@ const open = async (kind) => { target?.kill(); await wait(400); target = spawn(h
 const text = () => act("read"); const visible = () => /^-?\d+ /.test(act("float"));
 const clear = async () => { const n = text().length; for (let i = 0; i < n; i++) act("type {BACK}"); await until(() => !text()); };
 const toggle = () => act("hotkey-input");
+const read = (which = "") => act(which.startsWith("b") ? "b:read" : which === "2" ? "read-2" : "read");
+const wipe = async (prefix = "") => { act(`${prefix}type {ESC}`); for (let i = 0; i < 40 && act(`${prefix}read`); i++) act(`${prefix}type {BACK}`); };
+
+// 人会怎么乱来：鼠标点、手快、写到一半换窗口、换输入框、换标签页、关掉翻译。
+async function switching() {
+  toggle(); await wait(1200); const draft = async (what, prefix = "") => { act(`${prefix}type ${what}`); return until(visible); };
+  const step = async (name, f) => { try { await f(); } catch (e) { check(false, `${name}：中断`, e.message); } shot(name.replace(/\W+/g, "") || `s${Date.now()}`); };
+  await step("mouse 鼠标", async () => {
+    await draft("nihao "); await wait(1500); act("click-float 20"); check(await until(() => text() === "你好", 3000), "鼠标点中文那行：填原文", text()); await wipe();
+    await draft("nihao "); await wait(1500); act("click-float 55"); check(await until(() => text() === "Hello there", 3000), "鼠标点译文那行：填译文", text()); await wipe();
+  });
+  await step("original 原文", async () => {
+    await draft("nihao "); act("keys ~{ENTER}"); check(await until(() => text() === "你好", 3000), "手快的 Shift+Enter：填原文", text()); await wipe();
+    slow = 1500; await draft("nihao "); await wait(1000); act("type +{ENTER}"); check(await until(() => text() === "你好", 3000), "正在翻译时按 Shift+Enter：填原文", text()); await wait(1800); check(text() === "你好", "迟到的译文不会再填进来", text()); await wipe();
+    await draft("nihao "); act("type {ENTER}"); await wait(200); act("type +{ENTER}"); await wait(2500); check(text() === "你好", "按了 Enter 又改主意要原文", text()); slow = 0; await wipe();
+    act("type nihao +{ENTER}"); check(await until(() => text() === "你好", 3000), "打完马上按 Shift+Enter：填原文", text()); await wipe();
+  });
+  await step("off 关掉", async () => {
+    await draft("nihao "); await wait(1500); toggle(); check(await until(() => text() === "你好", 3000), "写到一半关掉翻译：中文原样填进去", text());
+    act("type shijie "); check(await until(() => text() === "你好世界", 3000) && !visible(), "关掉后接着打的是普通中文", [text(), act("float")]);
+    await wipe(); toggle(); await wait(1000);
+  });
+  await step("field 同窗口两个框", async () => {
+    await draft("nihao "); act("click-2"); await wait(600); check(!visible() && text() === "", "点到另一个框：上一句的浮窗收起", [act("float"), text()]);
+    act("keys shijie "); check(await until(visible), "另一个框里能接着打字翻译", act("float")); await wait(1200); act("keys {ENTER}"); check(await until(() => read("2") === "Hello there, world", 4000) && text() === "", "译文填进当前这个框", [text(), read("2")]);
+    act("click-1"); check(await until(visible, 3000), "点回来：刚才那句还在", act("float")); await wait(1200); act("keys {ENTER}"); check(await until(() => text() === "Hello there", 4000), "点回来以后照样能填", [text(), read("2")]); await wipe();
+  });
+  await step("window 两个窗口", async () => {
+    const other = spawn(helper, ["--target", "ime-b"], { stdio: "inherit" });
+    try {
+      await until(() => { act("b:focus"); return act("b:focused") === "true"; }, 15000); await wait(7000);
+      check(await draft("nihao ", "b:"), "新开的程序里直接能用", act("float")); act("b:type {ESC}"); await wait(300);
+      await draft("nihao "); act("b:focus"); await wait(700); check(!visible(), "切到别的程序：浮窗收起", act("float"));
+      check(await draft("shijie ", "b:"), "在别的程序里能打字翻译", act("float")); await wait(1200); act("b:type {ENTER}"); check(await until(() => read("b") === "Hello there, world", 4000), "填进当前这个程序", [text(), read("b")]);
+      act("focus"); check(await until(visible, 3000), "切回来：没写完的那句还在", act("float")); act("type {ENTER}"); check(await until(() => text() === "Hello there", 4000), "切回来以后照样能填", [text(), read("b")]); await wipe(); await wipe("b:");
+      // 拼音打到一半就切走。
+      act("type niha"); await wait(300); act("b:focus"); await wait(500); check(await draft("shijie ", "b:"), "拼音打一半切走，别处不受影响", [act("float"), read("b")]); act("b:type {ENTER}"); check(await until(() => read("b") === "Hello there, world", 4000), "拼音打一半切走，别处填对", read("b")); await wipe("b:");
+      act("focus"); await wait(500); await wipe(); check(await draft("nihao "), "切回来还能打字", [act("float"), text()]); act("type {ENTER}"); check(await until(() => text() === "Hello there", 4000), "切回来还能填", text()); await wipe();
+      for (let i = 0; i < 4; i++) { act("b:focus"); act("b:keys nihao "); act("focus"); act("keys shijie "); }
+      await wait(1500); act("type {ENTER}"); check(await until(() => /^Hello there, world$/.test(text()), 5000), "来回快切四次：还能填对", [text(), read("b")]); await wipe(); await wipe("b:");
+      await draft("nihao "); act("minimize"); await wait(700); check(!visible(), "最小化：浮窗收起", act("float")); act("restore"); check(await until(visible, 3000), "还原：那句还在", act("float")); act("type {ENTER}"); check(await until(() => text() === "Hello there", 4000), "还原后能填", text()); await wipe();
+      toggle(); await wait(800); act("b:type nihao "); check(await until(() => read("b") === "你好", 3000), "关掉翻译：别的程序也一起关", read("b")); await wipe("b:"); toggle(); await wait(800);
+    } finally { other.kill(); }
+  });
+  await step("popup 快捷键", async () => {
+    let popup = false; for (let i = 0; i < 8; i++) { act("keys nihao "); act("hotkey"); await wait(250); popup ||= act("popup") === "true"; }
+    check(!popup, "边打字边按快捷键：旧弹窗不出来"); await wait(500); await wipe();
+    ps(`(New-Object -ComObject Shell.Application).ToggleDesktop()`); await wait(800); act("hotkey"); await wait(1200); check(act("popup") === "false", "在桌面按快捷键：旧弹窗不出来"); act("hotkey"); await wait(500); ps(`(New-Object -ComObject Shell.Application).ToggleDesktop()`); act("focus");
+  });
+  await step("edge 浏览器", async () => {
+    const { chromium } = await import("playwright-core"); const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=80,60", "--window-size=900,640"] });
+    try {
+      const html = (t) => `<title>KoyunWebTest ${t}</title><style>textarea,div{width:500px;height:80px;border:1px solid #555;margin:12px}</style><textarea id=a></textarea><div id=b contenteditable></div>`;
+      const ctx = await edge.newContext({ viewport: null }); const one = await ctx.newPage(); await one.setContent(html(1)); const get = (p, id) => p.locator(id).evaluate((e) => (e.value ?? e.innerText).trim());
+      const clean = async (p) => p.evaluate(() => { a.value = ""; b.textContent = ""; });
+      act("web-focus"); await one.click("#a"); await wait(1500);
+      if (!(await until(async () => { act("web-type nihao "); return until(visible, 1500); }, 15000))) throw new Error(`浮窗没有出来 ${act("float")} ${await get(one, "#a")}`);
+      act("web-type {ESC}"); await wait(500); await clean(one);
+      act("web-type nihao "); await until(visible); await one.click("#b"); await wait(700); act("web-type shijie "); await wait(2000); act("web-type {ENTER}"); await wait(1500);
+      check((await get(one, "#a")) === "" && /world$/.test(await get(one, "#b")), "网页里换输入框：填进当前这个框", [await get(one, "#a"), await get(one, "#b"), seen.at(-1)?.text]); act("web-type {ESC}"); await clean(one);
+      await one.click("#a"); act("web-type nihao "); await until(visible); const two = await ctx.newPage(); await two.setContent(html(2)); await two.bringToFront(); await two.click("#a"); await wait(800);
+      act("web-type shijie "); check(await until(visible, 3000), "换标签页：能接着打字翻译", act("float")); await wait(2000); act("web-type {ENTER}"); await wait(1500); check(/world$/.test(await get(two, "#a")) && (await get(one, "#a")) === "", "换标签页：填进当前页", [await get(one, "#a"), await get(two, "#a"), seen.at(-1)?.text]); act("web-type {ESC}"); await clean(two);
+      act("web-type nihao "); await until(visible); await two.reload().catch(() => {}); await two.setContent(html(3)); await two.click("#b"); await wait(800); act("web-type shijie "); await wait(2000); act("web-type {ENTER}"); await wait(1500); check(/world$/.test(await get(two, "#b")), "网页刷新后：能打字、能填", [await get(two, "#b"), act("float"), seen.at(-1)?.text]);
+    } finally { await edge.close(); }
+  });
+}
 try {
   await open("ime");
   // 第一次用，输入法服务和词库要启动；等到能打出中文为止。
@@ -47,6 +113,7 @@ try {
   check(ready, "翻译关着：和普通输入法一样直接上屏", text()); shot("1-plain"); if (!ready) throw new Error("输入法没有打出中文");
   check(!visible() && seen.length === 0, "翻译关着：没有浮窗，没有联网", act("float")); await clear();
 
+  if (process.env.KOYUN_SUITE === "switch") { await switching(); } else {
   toggle(); await wait(1200);
   act("type nihao "); check(await until(visible), "打开翻译：打完字出现浮窗", act("float"));
   check(text() === "", "中文没有进输入框", text());
@@ -95,6 +162,7 @@ try {
   const n = seen.length; toggle(); await wait(1200); act("type nihao "); check(await until(() => text() === "你好") && !visible(), "关掉翻译：恢复直接上屏", text()); await wait(1200); check(seen.length === n, "关掉后不再联网");
   // 单独的标点会让 Server 断开重连一次：快打、慢打都不能丢字。
   for (const [name, keys] of [["一口气打完", ["nihao ,shijie .nihao ,shijie ."]], ["标点后停一下", ["nihao ,", "shijie .", "nihao ,", "shijie ."]]]) { await clear(); for (const k of keys) { act(`type ${k}`); await wait(1200); } check(await until(() => text() === "你好，世界。你好，世界。"), `关着翻译，${name}：标点前后不丢字`, text()); }
+  }
 } catch (e) { check(false, "流程中断", e.message); }
 finally {
   shot("end");

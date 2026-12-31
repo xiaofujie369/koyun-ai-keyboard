@@ -283,7 +283,8 @@ jobs:
           $version = (Get-Content platforms/windows/version.txt -Raw).Trim()
           ./platforms/windows/installer/tests/install-smoke.ps1 -Installer "dist/KoyunKeyboard_Setup_v$version.exe" -Edition $env:EDITION
   typing:
-    name: 真键盘打字
+    name: 真键盘打字 ${{ matrix.suite }}
+    strategy: {fail-fast: false, matrix: {suite: "${{ fromJSON(inputs.tutorial && '[\"tutorial\"]' || '[\"basic\",\"switch\"]') }}"}}
     needs: [panel, package]
     if: ${{ !cancelled() && (inputs.installer_run != '' || needs.package.result == 'success') }}
     permissions: {contents: read, actions: read}
@@ -314,11 +315,11 @@ jobs:
         if: ${{ !inputs.tutorial }}
         timeout-minutes: 12
         working-directory: koyun/translate
-        env: {KOYUN_IME_PROBE: "${{ inputs.installer_run || inputs.rust_run }}"}
+        env: {KOYUN_IME_PROBE: "${{ inputs.installer_run || inputs.rust_run }}", KOYUN_SUITE: "${{ matrix.suite }}"}
         run: node tests/ime-windows.mjs target/debug/examples/selftest.exe
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: typing-shots, path: koyun/translate/shots/, if-no-files-found: ignore, retention-days: 5}
+        with: {name: "typing-shots-${{ matrix.suite }}", path: koyun/translate/shots/, if-no-files-found: ignore, retention-days: 5}
   release:
     needs: [package, typing]
     if: startsWith(github.ref, 'refs/tags/windows-v')
