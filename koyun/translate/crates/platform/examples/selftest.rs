@@ -61,21 +61,19 @@ mod imp {
                 // 窗口拿到焦点、消息循环转起来以后再切换，和用户按 Win+空格 的时机一样。
                 SetTimer(Some(top), 1, 700, None);
             }
+            let (mut ticks, mut state) = (0, String::new());
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 if m.message == WM_TIMER && m.hwnd == top {
-                    let _ = KillTimer(Some(top), m.wParam.0);
-                    let step = m.wParam.0;
-                    let state = || text_service_state().unwrap_or_else(|e| e.to_string());
-                    match step {
-                        1 => use_koyun_ime(),
-                        2 => { let _ = SetFocus(None); let _ = SetFocus(Some(edit)); }
-                        3 => { let _ = ShowWindow(top, SW_MINIMIZE); let _ = ShowWindow(top, SW_RESTORE); let _ = SetForegroundWindow(top); let _ = SetFocus(Some(edit)); }
-                        4 => { println!("启用 TSF：{:?}", activate_tsf()); let _ = SetFocus(None); let _ = SetFocus(Some(edit)); }
-                        _ => {}
+                    if ticks == 0 {
+                        use_koyun_ime();
                     }
-                    println!("文本服务 {step}：{}", state());
-                    if step < 5 { SetTimer(Some(top), step + 1, 1200, None); }
+                    ticks += 1;
+                    let now = text_service_state().unwrap_or_else(|e| e.to_string());
+                    if now != state {
+                        println!("第 {ticks} 次：{now}");
+                        state = now;
+                    }
                 }
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
@@ -94,14 +92,6 @@ mod imp {
         println!("启用输入法：{r:?}，当前 {got:?} {:?} 语言 {:#x}", now.clsid, now.langid);
     }
 
-    unsafe fn activate_tsf() -> windows::core::Result<u32> {
-        use windows::Win32::{System::Com::*, UI::TextServices::*};
-        let m: ITfThreadMgr = CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)?;
-        let id = m.Activate();
-        std::mem::forget(m);
-        id
-    }
-
     /// 本线程的输入法状态：有没有焦点文档，键盘是开（中文）还是关（英文），有没有被停用。
     unsafe fn text_service_state() -> windows::core::Result<String> {
         use windows::{core::Interface, Win32::{System::Com::*, UI::TextServices::*}};
@@ -114,7 +104,14 @@ mod imp {
             let c: ITfCompartmentMgr = c.cast()?;
             Ok((read(&c, &GUID_COMPARTMENT_KEYBOARD_DISABLED), read(&c, &GUID_COMPARTMENT_EMPTYCONTEXT)))
         });
-        Ok(format!("线程焦点 {:?} 焦点文档 {} 上下文 {} 键盘开 {open:?} 停用/空 {off:?}", m.IsThreadFocus(), doc.is_ok(), top.is_some()))
+        let mut worker = false;
+        let mut h = HWND::default();
+        while let Ok(next) = FindWindowExW(Some(HWND_MESSAGE), Some(h), w!("MetasequoiaIMEWorkerWnd.koyun"), None) {
+            worker |= GetWindowThreadProcessId(next, None) == windows::Win32::System::Threading::GetCurrentThreadId();
+            h = next;
+        }
+        let layout = GetKeyboardLayout(0).0 as usize;
+        Ok(format!("输入法已激活 {worker} 布局 {layout:#x} 线程焦点 {:?} 焦点文档 {} 上下文 {} 键盘开 {open:?} 停用/空 {off:?}", m.IsThreadFocus(), doc.is_ok(), top.is_some()))
     }
 
     /// 真键盘事件：字母数字和标点按美式键盘，`{ENTER}` 这样的写特殊键，`+{ENTER}` 是 Shift+Enter。
