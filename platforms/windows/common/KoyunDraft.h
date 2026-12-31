@@ -13,6 +13,8 @@ namespace koyun {
 inline constexpr std::size_t max_draft_units = 500;
 inline constexpr std::size_t max_draft_message_bytes = 2048;
 inline constexpr std::wstring_view draft_verb = L"KoyunDraft|";
+// Server 送回这一个字符代替译文：用户用鼠标点了“取消”。
+inline constexpr wchar_t draft_cancelled = L'\x1b';
 
 enum DraftFlags : std::uint32_t {
   // 用户按了 Enter：译文一到就填进去。

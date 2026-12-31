@@ -43,8 +43,12 @@ async function switching() {
   toggle(); await wait(1200); const draft = async (what, prefix = "") => { act(`${prefix}type ${what}`); return until(visible); };
   const step = async (name, f) => { try { await f(); } catch (e) { check(false, `${name}：中断`, e.message); } shot(name.replace(/\W+/g, "") || `s${Date.now()}`); };
   await step("mouse 鼠标", async () => {
-    await draft("nihao "); await wait(1500); act("click-float 20"); check(await until(() => text() === "你好", 3000), "鼠标点中文那行：填原文", text()); await wipe();
-    await draft("nihao "); await wait(1500); act("click-float 55"); check(await until(() => text() === "Hello there", 3000), "鼠标点译文那行：填译文", text()); await wipe();
+    for (const [where, want, what] of [["source", "你好", "鼠标点中文那行：填原文"], ["original", "你好", "鼠标点“填原文”按钮：填原文"], ["target", "Hello there", "鼠标点译文那行：填译文"], ["fill", "Hello there", "鼠标点“填译文”按钮：填译文"]]) {
+      await draft("nihao "); await wait(1500); const at = act(`click-float ${where}`); check(await until(() => text() === want, 3000), what, [text(), at]); if (where === "original") shot("mouse-button"); await wipe();
+    }
+    await draft("nihao "); await wait(1500); act("click-float cancel"); check(await until(() => !visible(), 3000) && text() === "", "鼠标点“取消”按钮：什么都不填", [text(), act("float")]); await wipe();
+    slow = 1500; await draft("nihao "); await wait(900); act("click-float original"); check(await until(() => text() === "你好", 3000), "正在翻译时点“填原文”", text()); await wait(1800); check(text() === "你好", "迟到的译文不会接着填进来", text()); await wipe();
+    await draft("nihao "); act("click-float fill"); check(await until(() => text() === "Hello there", 5000), "还没译好就点“填译文”：译好就填", text()); slow = 0; await wipe();
   });
   await step("original 原文", async () => {
     await draft("nihao "); act("keys ~{ENTER}"); check(await until(() => text() === "你好", 3000), "手快的 Shift+Enter：填原文", text()); await wipe();

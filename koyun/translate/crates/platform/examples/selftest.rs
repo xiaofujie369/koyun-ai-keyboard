@@ -169,12 +169,26 @@ mod imp {
         sleep(Duration::from_millis(200));
     }
 
-    /// 点浮窗里从上往下百分之几的地方。
-    fn click_float(percent: i32) {
+    /// 点浮窗里的一处：`source`、`target` 是那两行文字，`fill`、`original`、`cancel` 是下面的按钮。
+    fn click_float(what: &str) {
         unsafe {
+            let h = FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()).unwrap();
             let mut r = RECT::default();
-            GetWindowRect(FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()).unwrap(), &mut r).unwrap();
-            click(r.left + 40, r.top + (r.bottom - r.top) * percent / 100);
+            GetWindowRect(h, &mut r).unwrap();
+            let (w, tall) = (r.right - r.left, r.bottom - r.top);
+            let hit = |x: i32, y: i32| SendMessageW(h, WM_APP + 4, None, Some(LPARAM(((y << 16) | x) as isize))).0;
+            let row = tall - 16 * tall / 96;
+            let (x, y) = match what {
+                "source" => (40, tall / 5),
+                "target" => (40, tall / 2),
+                _ => {
+                    let want = match what { "fill" => 1, "original" => 2, "cancel" => 3, _ => panic!("没有这个按钮") };
+                    let all: Vec<i32> = (0..w).filter(|x| hit(*x, row) == want).collect();
+                    (all[all.len() / 2], row)
+                }
+            };
+            println!("{} {x},{y} / {w}x{tall}", hit(x, y));
+            click(r.left + x, r.top + y);
         }
     }
 
@@ -233,7 +247,7 @@ mod imp {
             return float();
         }
         if let Some(p) = what.strip_prefix("click-float ") {
-            return click_float(p.parse().unwrap());
+            return click_float(p);
         }
         if what == "reload" {
             // 设置窗口存好以后就是这样通知输入法服务的。

@@ -18,6 +18,7 @@ constexpr wchar_t kClassName[] = L"KoyunTranslateFloat";
 constexpr UINT kToggle = WM_APP + 1;
 constexpr UINT kWake = WM_APP + 2;
 constexpr UINT kReload = WM_APP + 3;
+constexpr UINT kHit = WM_APP + 4; // 测试用：这一点按下去是哪个动作
 constexpr int kHotkey = 1;
 constexpr wchar_t kCandidateClass[] = L"MSIME.Client.Preview.Candidates" MSIME_EDITION_NAME_SUFFIX;
 constexpr wchar_t kRegistry[] = L"Software\\Koyun\\Keyboard";
@@ -84,7 +85,7 @@ TranslateFloat::TranslateFloat(Callbacks callbacks) : callbacks_(std::move(callb
   type.cbSize = sizeof(type);
   type.lpfnWndProc = procedure;
   type.hInstance = GetModuleHandleW(nullptr);
-  type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32649)); // 手形：两行都能点
+  type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32649)); // 手形：两行和按钮都能点
   type.lpszClassName = kClassName;
   if (!RegisterClassExW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
     throw std::runtime_error("Translate float class unavailable");
@@ -459,6 +460,7 @@ void TranslateFloat::step() {
 
 void TranslateFloat::hide() {
   placed_ = false;
+  hover_ = pressed_ = Action::None;
   waiting_since_ = settle_at_ = 0;
   if (window_)
     ShowWindow(window_, SW_HIDE);
@@ -505,43 +507,107 @@ bool TranslateFloat::sample_background(POINT caret, long line) {
   return light;
 }
 
-std::wstring TranslateFloat::hint() const {
-  switch (phase_) {
-  case Phase::Ready:
-    return L"Enter 填译文 · Shift+Enter 填原文 · Esc 取消";
-  case Phase::Failed:
-    return L"Enter 重试 · Shift+Enter 填原文 · Esc 取消";
-  case Phase::NeedsSetup:
-    return L"点这里去设置 · Shift+Enter 填原文 · Esc 取消";
-  default:
-    return committing_ ? L"译好就填进去 · Esc 取消" : L"Enter 填译文 · Shift+Enter 填原文 · Esc 取消";
+std::vector<TranslateFloat::Button> TranslateFloat::buttons() const {
+  const wchar_t *fill = phase_ == Phase::Failed ? L"重试 Enter" : phase_ == Phase::NeedsSetup ? L"去设置" : committing_ ? L"译好就填" : L"填译文 Enter";
+  return {{fill, Action::Fill}, {L"填原文 Shift+Enter", Action::Original}, {L"取消 Esc", Action::Cancel}};
+}
+
+TranslateFloat::Action TranslateFloat::hit(LPARAM point) const {
+  RECT client{};
+  const auto size = device_.GetClientSize();
+  if (!GetClientRect(window_, &client) || client.right <= 0 || client.bottom <= 0)
+    return Action::None;
+  // 按画图时的同一个比例换算，和显示器缩放无关。
+  const float x = static_cast<float>(static_cast<short>(LOWORD(point))) * size.width / static_cast<float>(client.right);
+  const float y = static_cast<float>(static_cast<short>(HIWORD(point))) * size.height / static_cast<float>(client.bottom);
+  if (y >= row_) {
+    for (const auto &b : drawn_)
+      if (x >= b.box.left - 3 && x < b.box.right + 3)
+        return b.action;
+    return Action::None;
   }
+  return y < split_ ? Action::Original : Action::Fill;
+}
+
+void TranslateFloat::hover(Action action) {
+  if (hover_ == action)
+    return;
+  hover_ = action;
+  InvalidateRect(window_, nullptr, FALSE);
+}
+
+void TranslateFloat::perform(Action action) {
+  if (!lease_ || draft_.text.empty())
+    return;
+  switch (action) {
+  case Action::None:
+    return;
+  case Action::Original:
+    pending_ = draft_.text;
+    break;
+  case Action::Cancel:
+    pending_.assign(1, draft_cancelled);
+    break;
+  case Action::Fill:
+    if (phase_ == Phase::NeedsSetup) {
+      callbacks_.open_settings();
+    } else if (phase_ == Phase::Ready) {
+      pending_ = translation_;
+    } else if (phase_ == Phase::Failed) {
+      begin();
+      show();
+    } else {
+      // 还没译好：和按 Enter 一样，译好就填。
+      committing_ = true;
+      if (phase_ == Phase::Waiting)
+        begin();
+      show();
+    }
+    break;
+  }
+  deliver();
 }
 
 namespace {
-constexpr float kMaxText = 520, kMinText = 220, kPadX = 14, kPadY = 9, kGap = 4;
+constexpr float kMaxText = 520, kMinText = 220, kPadX = 14, kPadY = 9, kGap = 4, kButtonX = 8, kButtonY = 3, kButtonGap = 6;
 struct Lines {
-  Microsoft::WRL::ComPtr<IDWriteTextLayout> source, target, hint;
-  float width = 0, source_height = 0, target_height = 0, hint_height = 0;
-  float height() const { return kPadY * 2 + source_height + target_height + hint_height + kGap * 2; }
+  Microsoft::WRL::ComPtr<IDWriteTextLayout> source, target;
+  std::vector<Microsoft::WRL::ComPtr<IDWriteTextLayout>> labels;
+  std::vector<D2D1_RECT_F> boxes; // 相对按钮那排的左上角
+  float width = 0, source_height = 0, target_height = 0, row_height = 0;
+  float height() const { return kPadY * 2 + source_height + target_height + row_height + kGap * 3; }
 };
-Lines measure(msimeui::DeviceResources &device, const std::wstring &source, const std::wstring &target, const std::wstring &hint) {
+Lines measure(msimeui::DeviceResources &device, const std::wstring &source, const std::wstring &target, const std::vector<std::wstring> &labels) {
   Lines out;
-  const auto line = [&](const std::wstring &text, float size, DWRITE_FONT_WEIGHT weight, float &height) {
+  const auto line = [&](const std::wstring &text, float size, DWRITE_FONT_WEIGHT weight, float &width, float &height) {
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
     auto *format = device.GetTextFormat(kFont, size, weight, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_WORD_WRAPPING_WRAP);
     DWRITE_TEXT_METRICS m{};
     if (!format || FAILED(device.GetDWriteFactory()->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, kMaxText, 4096.0f, layout.GetAddressOf())) ||
         FAILED(layout->GetMetrics(&m)))
       throw std::runtime_error("Translate float text unavailable");
-    out.width = (std::max)(out.width, std::ceil(m.width) + 1);
+    width = std::ceil(m.width) + 1;
     height = std::ceil(m.height);
     return layout;
   };
-  out.source = line(source, 13, DWRITE_FONT_WEIGHT_NORMAL, out.source_height);
-  out.target = line(target, 17, DWRITE_FONT_WEIGHT_NORMAL, out.target_height);
-  out.hint = line(hint, 11, DWRITE_FONT_WEIGHT_NORMAL, out.hint_height);
+  float source_width = 0, target_width = 0, x = 0;
+  out.source = line(source, 13, DWRITE_FONT_WEIGHT_NORMAL, source_width, out.source_height);
+  out.target = line(target, 17, DWRITE_FONT_WEIGHT_NORMAL, target_width, out.target_height);
+  for (const auto &label : labels) {
+    float width = 0, height = 0;
+    out.labels.push_back(line(label, 11, DWRITE_FONT_WEIGHT_NORMAL, width, height));
+    out.boxes.push_back({x, 0, x + width + kButtonX * 2, height + kButtonY * 2});
+    out.row_height = (std::max)(out.row_height, height + kButtonY * 2);
+    x = out.boxes.back().right + kButtonGap;
+  }
+  out.width = (std::max)({source_width, target_width, x - kButtonGap});
   out.width = std::clamp(out.width, kMinText, kMaxText);
+  return out;
+}
+template <class Buttons> std::vector<std::wstring> labels_of(const Buttons &buttons) {
+  std::vector<std::wstring> out;
+  for (const auto &b : buttons)
+    out.push_back(b.label);
   return out;
 }
 } // namespace
@@ -574,7 +640,7 @@ void TranslateFloat::show() {
   const double unit = msime::windows::compat::window_dpi(window_) / 96.0;
   const auto px = [unit](double v) { return static_cast<long>(std::ceil(v * unit)); };
   const std::wstring target = !message_.empty() ? message_ : !translation_.empty() ? translation_ : L"…";
-  const auto lines = measure(device_, draft_.text, target, hint());
+  const auto lines = measure(device_, draft_.text, target, labels_of(buttons()));
   const long line = px(22);
   const std::optional<Box> current = placed_ ? window_box(window_) : std::nullopt;
   const Box box = place_float(caret.x, caret.y, line, px(lines.width + kPadX * 2), px(lines.height()), px(6),
@@ -614,7 +680,8 @@ void TranslateFloat::paint() {
     return b;
   };
   const std::wstring shown = !message_.empty() ? message_ : !translation_.empty() ? translation_ : L"…";
-  const auto lines = measure(device_, draft_.text, shown, hint());
+  auto items = buttons();
+  const auto lines = measure(device_, draft_.text, shown, labels_of(items));
   const auto size = device_.GetClientSize();
   const unsigned ink = light_ ? 0x1D1D1F : 0xF5F5F7, soft = light_ ? 0x5F5F66 : 0xB0B0B6;
   target->BeginDraw();
@@ -622,16 +689,32 @@ void TranslateFloat::paint() {
   const D2D1_ROUNDED_RECT card{{0.5f, 0.5f, size.width - 0.5f, size.height - 0.5f}, 8, 8};
   target->FillRoundedRectangle(card, brush(light_ ? 0xFFFFFF : 0x242426));
   target->DrawRoundedRectangle(card, brush(light_ ? 0x000000 : 0xFFFFFF, 0.18f), 1.0f);
+  // 鼠标指着哪一个，就把会填进去的那一行也垫上颜色。
+  const auto back = [&](float top, float bottom) {
+    target->FillRoundedRectangle({{kPadX - 7, top - 1, size.width - kPadX + 7, bottom + 1}, 5, 5}, brush(light_ ? 0x000000 : 0xFFFFFF, 0.09f));
+  };
   float y = kPadY;
+  if (hover_ == Action::Original)
+    back(y, y + lines.source_height);
   target->DrawTextLayout({kPadX, y}, lines.source.Get(), brush(soft));
   y += lines.source_height + kGap;
   split_ = y - kGap / 2;
   const bool error = phase_ == Phase::Failed || phase_ == Phase::NeedsSetup;
+  if (hover_ == Action::Fill)
+    back(y, y + lines.target_height);
   // 还在等新译文时，上一句的译文淡着显示。
   const bool stale = phase_ == Phase::Waiting || (phase_ == Phase::Working && translation_.empty());
   target->DrawTextLayout({kPadX, y}, lines.target.Get(), error ? brush(light_ ? 0xB3261E : 0xFF9F97) : brush(ink, stale ? 0.45f : 1.0f));
-  y += lines.target_height + kGap;
-  target->DrawTextLayout({kPadX, y}, lines.hint.Get(), brush(soft));
+  y += lines.target_height + kGap * 2;
+  row_ = y - kGap;
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    auto &box = items[i].box;
+    box = {kPadX + lines.boxes[i].left, y, kPadX + lines.boxes[i].right, y + lines.boxes[i].bottom};
+    const bool on = hover_ == items[i].action;
+    target->FillRoundedRectangle({box, 5, 5}, brush(light_ ? 0x000000 : 0xFFFFFF, on ? 0.18f : 0.07f));
+    target->DrawTextLayout({box.left + kButtonX, y + kButtonY}, lines.labels[i].Get(), brush(on ? ink : soft));
+  }
+  drawn_ = std::move(items);
   const HRESULT drawn = target->EndDraw();
   const HRESULT presented = SUCCEEDED(drawn) ? device_.Present() : drawn;
   if (msimeui::DeviceResources::IsDeviceLost(presented)) {
@@ -665,19 +748,24 @@ LRESULT CALLBACK TranslateFloat::procedure(HWND window, UINT message, WPARAM w, 
       return 0;
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
-    case WM_LBUTTONUP: {
-      const float y = static_cast<float>(static_cast<short>(HIWORD(l))) * 96.0f / static_cast<float>(msime::windows::compat::window_dpi(window));
-      if (y < self->split_)
-        self->pending_ = self->draft_.text;
-      else if (self->phase_ == Phase::NeedsSetup)
-        self->callbacks_.open_settings();
-      else if (self->phase_ == Phase::Ready)
-        self->pending_ = self->translation_;
-      else if (self->phase_ == Phase::Failed)
-        self->begin();
-      self->deliver();
+    case WM_MOUSEMOVE: {
+      TRACKMOUSEEVENT leave{sizeof(leave), TME_LEAVE, window, 0};
+      TrackMouseEvent(&leave);
+      self->hover(self->hit(l));
       return 0;
     }
+    case WM_MOUSELEAVE:
+      self->hover(Action::None);
+      return 0;
+    // 按下时指着哪个就算哪个：松开前译文刚好到了、浮窗变了大小，也不会变成另一个。
+    case WM_LBUTTONDOWN:
+      self->pressed_ = self->hit(l);
+      return 0;
+    case WM_LBUTTONUP:
+      self->perform(std::exchange(self->pressed_, Action::None));
+      return 0;
+    case kHit:
+      return static_cast<LRESULT>(self->hit(l));
     case WM_ERASEBKGND:
       return 1;
     case WM_DISPLAYCHANGE:

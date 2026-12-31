@@ -269,5 +269,11 @@ HRESULT CMetasequoiaIME::_HandleKoyunTranslation(TfEditCookie ec, _In_ ITfContex
     {
         return S_OK;
     }
+    if (payload.size() == 2 && payload[1] == koyun::draft_cancelled)
+    {
+        _draftText.clear();
+        _SendDraft(0);
+        return S_OK;
+    }
     return _FinishDraft(ec, pContext, payload.substr(1));
 }

@@ -76,7 +76,17 @@ private:
   void hide();
   void paint();
   bool sample_background(POINT caret, long line);
-  std::wstring hint() const;
+  // 用鼠标能做的事，和按键一一对应：Enter、Shift+Enter、Esc。
+  enum class Action { None, Fill, Original, Cancel };
+  struct Button {
+    std::wstring label;
+    Action action;
+    D2D1_RECT_F box{};
+  };
+  std::vector<Button> buttons() const;
+  Action hit(LPARAM point) const;
+  void hover(Action action);
+  void perform(Action action);
   msimeui::DeviceResources device_;
   Callbacks callbacks_;
   HWND window_ = nullptr;
@@ -101,7 +111,10 @@ private:
   bool placed_ = false;
   // 首次显示在等候选窗关闭的起点；候选窗关掉后回到光标下面的时刻。0 表示没有。
   unsigned long long waiting_since_ = 0, settle_at_ = 0;
-  float split_ = 0;
+  // 上次画出来的分界，点击按它判断：原文那行的底、按钮那排的顶（DIP）。
+  float split_ = 0, row_ = 0;
+  std::vector<Button> drawn_;
+  Action hover_ = Action::None, pressed_ = Action::None;
   POINT sampled_{};
 
   std::mutex mutex_;

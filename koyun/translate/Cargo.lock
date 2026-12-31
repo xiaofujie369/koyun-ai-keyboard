@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "futures-util",
  "regex",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-ime"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "koyun-core",
  "koyun-platform",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-platform"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-translate"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "koyun-core",
  "koyun-platform",

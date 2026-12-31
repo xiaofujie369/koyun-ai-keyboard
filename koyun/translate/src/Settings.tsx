@@ -198,7 +198,7 @@ export function SettingsView({ boot, reload }: { boot: Boot; reload: () => Promi
           <Row label="自己的要求" hint="例如：用英式拼写；称呼客户为 Mr./Ms."><textarea rows={3} maxLength={2000} value={d.custom_prompt} onChange={(e) => set({ custom_prompt: e.target.value })} /></Row>
           <Row label="开关翻译的快捷键" hint={boot.hotkey_ok ? "点一下再按组合键，按退格清除。不用快捷键也能点状态栏上的“译”。" : "这组键被别的程序占用了，请换一组。"}><Hotkey label="开关翻译的快捷键" value={d.hotkeys.input} onChange={(v) => set({ hotkeys: { input: v } })} /></Row>
           <h2>打字的时候</h2>
-          <dl className="keys"><dt>Enter</dt><dd>填译文，再按一次才是发送</dd><dt>Shift+Enter</dt><dd>这句不翻译，填原文</dd><dt>Esc</dt><dd>这句不要了</dd><dt>鼠标</dt><dd>点上一行填原文，点下一行填译文</dd><dt>关掉翻译</dt><dd>没填的中文原样留在输入框里</dd></dl>
+          <dl className="keys"><dt>Enter</dt><dd>填译文，再按一次才是发送</dd><dt>Shift+Enter</dt><dd>这句不翻译，填原文</dd><dt>Esc</dt><dd>这句不要了</dd><dt>鼠标</dt><dd>点哪一行就填哪一行，也可以点下面的“填译文”“填原文”“取消”</dd><dt>关掉翻译</dt><dd>没填的中文原样留在输入框里</dd></dl>
         </>}
         {tab === "打字" && <TypingView theme={d.theme} setTheme={(theme) => set({ theme })} />}
         {tab === "AI 服务" && <>
