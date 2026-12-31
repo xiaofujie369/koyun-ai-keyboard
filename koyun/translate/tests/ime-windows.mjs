@@ -110,7 +110,7 @@ async function settingsWindow() {
   let browser;
   try {
     spawn(exe, [], { stdio: "inherit" }); browser = await until(() => chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 5000 }), 40000); const s = await until(() => browser.contexts()[0].pages()[0], 10000); s.setDefaultTimeout(10000);
-    await s.getByRole("button", { name: "打字", exact: true }).click(); await s.getByRole("combobox", { name: "候选词排列" }).selectOption("vertical"); check(await until(() => value().candidate_layout === "vertical", 5000), "设置窗口改竖排：输入法收到了", value().candidate_layout);
+    await s.getByRole("button", { name: "打字", exact: true }).click(); check(await s.getByText("还不是默认输入法").count() === 0, "已经在用 Koyun，不再提示设为默认"); await s.getByRole("combobox", { name: "候选词排列" }).selectOption("vertical"); check(await until(() => value().candidate_layout === "vertical", 5000), "设置窗口改竖排：输入法收到了", value().candidate_layout);
     await s.getByRole("combobox", { name: "一页几个词" }).selectOption("5"); check(await until(() => value().candidate_page_size === 5, 5000), "接着再改一项也能存", value().candidate_page_size); await wait(800); shot("6-settings");
     act("keys nihao"); await wait(1200); shot("7-vertical"); act("type {ESC}"); await s.getByRole("combobox", { name: "候选词排列" }).selectOption("horizontal"); check(await until(() => value().candidate_layout === "horizontal", 5000), "改回横排"); check(!(await s.getByRole("alert").count()), "没有报错", await s.getByRole("alert").allInnerTexts());
     close(); check(await until(() => running() === "0", 10000), "关窗口后进程退出", running());

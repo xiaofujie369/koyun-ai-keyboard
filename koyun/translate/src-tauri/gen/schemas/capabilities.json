@@ -1,1 +1,1 @@
-{"main":{"identifier":"main","description":"界面只需要事件和拖动窗口；其余都走自己的命令","local":true,"windows":["input","reverse","settings"],"permissions":["core:event:allow-listen","core:event:allow-unlisten","core:window:allow-start-dragging"]}}
+{"main":{"identifier":"main","description":"界面只需要事件；其余都走自己的命令","local":true,"windows":["settings"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}}

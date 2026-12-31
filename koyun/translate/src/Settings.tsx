@@ -127,9 +127,12 @@ function ProviderCard({ p, hasKey, change, remove, ensureSaved, load, reload }: 
 function ImeBanner({ ime }: { ime: Ime }) {
   const [now, setNow] = useState(ime);
   const [bad, setBad] = useState("");
-  if (now === "ready" || now === "unknown") return null;
+  const [hidden, setHidden] = useState(() => localStorage.getItem("ime-banner") === "off");
+  const hide = () => { localStorage.setItem("ime-banner", "off"); setHidden(true); };
+  if (now === "ready" || now === "unknown" || (hidden && now === "not_default")) return null;
   return <div className="banner" role="status"><span><b>{now === "missing" ? "键盘列表里还没有 Koyun" : "Koyun 还不是默认输入法"}</b><small>{bad || "现在也能用：按 Win+空格 切过来。设为默认后，新打开的程序直接用它。"}</small></span>
-    <button className="primary" onClick={() => void call<Ime>("default_ime").then(setNow, (e) => setBad(message(e)))}>设为默认</button></div>;
+    <button className="primary" onClick={() => void call<Ime>("default_ime").then((s) => { setNow(s); hide(); }, (e) => setBad(message(e)))}>设为默认</button>
+    {now === "not_default" && <button onClick={hide}>不用了</button>}</div>;
 }
 
 export function SettingsView({ boot, reload }: { boot: Boot; reload: () => Promise<Boot> }) {

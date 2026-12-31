@@ -45,9 +45,11 @@ mod imp {
             let mut all = vec![std::mem::zeroed::<Layout>(); n as usize];
             let n = f(none, none, none, all.as_mut_ptr(), n).min(n) as usize;
             if n == 0 { return "unknown" }
+            // 只装了这一个输入法时，系统不标默认，但用的就是它。
+            let only = all[..n].iter().filter(|l| l.flags & 2 == 0).count() == 1;
             match all[..n].iter().find(|l| l.clsid == CLSID && l.profile == PROFILE) {
                 Some(l) if l.flags & 2 != 0 => "missing",
-                Some(l) if l.flags & 1 != 0 => "ready",
+                Some(l) if l.flags & 1 != 0 || only => "ready",
                 Some(_) => "not_default",
                 None => "missing",
             }

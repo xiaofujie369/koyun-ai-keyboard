@@ -105,6 +105,7 @@ async function typingFlow() {
   check(sent.at(-2).fuzzy_pinyin.rules.includes("n-l") && sent.at(-2).fuzzy_pinyin.rules.includes("z-zh"), "模糊音", sent); check(sent.at(-1).floating_toolbar.enabled === false && sent.at(-1).floating_toolbar.x === 5, "关状态栏，不丢它的位置", sent.at(-1)); await t.shot("typing");
   await t.page.evaluate(() => { window.fail.typing_save = "设置刚被别处改过，请再试一次"; }); await t.page.getByRole("combobox", { name: "候选词排列" }).selectOption("vertical"); await t.page.getByText("没有改成").waitFor(); check(await t.page.getByRole("combobox", { name: "候选词排列" }).inputValue() === "horizontal", "没改成时退回原来的值"); await t.page.close();
   const b = await open("settings", { ime: "not_default" }, { width: 860, height: 640 }); await b.shot("banner"); await b.page.getByRole("button", { name: "设为默认" }).click(); await b.page.getByText("还不是默认输入法").waitFor({ state: "detached" }); check(true, "一键设为默认输入法"); await b.page.close();
+  const k = await open("settings", { ime: "not_default" }, { width: 860, height: 640 }); await k.page.getByRole("button", { name: "不用了" }).click(); await k.page.reload(); await k.page.getByRole("button", { name: "打字", exact: true }).waitFor(); check(await k.page.getByText("还不是默认输入法").count() === 0, "点了“不用了”，以后不再提示"); await k.page.close();
   const d = await open("settings", { settings: { theme: "dark" } }, { width: 860, height: 640 }); await d.shot("dark"); await d.page.close();
 }
 
