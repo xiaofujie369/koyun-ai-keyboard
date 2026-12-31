@@ -27,14 +27,14 @@ act(`key-set ${origin} k-e2e-secret`);
 
 // 和用户在 Windows 设置里把它设成默认输入法一样，新开的程序就用它。
 console.log(ps(`$l = New-WinUserLanguageList zh-Hans-CN; $l[0].InputMethodTips.Clear(); $l[0].InputMethodTips.Add('0804:{83E8945E-9AC1-5783-A762-999755F96AC3}{27FA6526-217F-5FA0-9589-6A4449031C6F}'); Set-WinUserLanguageList $l -Force; Get-WinUserLanguageList | Out-String; Get-Process ctfmon,TextInputHost -ErrorAction SilentlyContinue | Out-String`));
-if (process.env.KOYUN_IME_PROBE) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $f = "$d\\preferences.json"; for ($i = 0; $i -lt 60 -and -not (Test-Path $f); $i++) { Start-Sleep 1 }; Stop-Process -Name MetasequoiaImeServer,msime-client-settings -Force -ErrorAction SilentlyContinue; if (Test-Path $f) { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json; ($j | ConvertTo-Json -Depth 3).Substring(0, 600); $j.preferences | Add-Member -Force diagnostic_log ([pscustomobject]@{server=$true; tsf=$true}); [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 50 -Compress)) } else { "没有 $f" }`));
+if (process.env.KOYUN_IME_PROBE) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $f = "$d\\preferences.json"; for ($i = 0; $i -lt 60 -and -not (Test-Path $f); $i++) { Start-Sleep 1 }; Stop-Process -Name MetasequoiaImeServer,msime-client-settings -Force -ErrorAction SilentlyContinue; if (Test-Path $f) { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json; ($j | ConvertTo-Json -Depth 3).Substring(0, 600); $j.preferences | Add-Member -Force diagnostic_log ([pscustomobject]@{server=$true; tsf=$true}); $j.preferences | Add-Member -Force default_ime_mode chinese; [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 50 -Compress)) } else { "没有 $f" }`));
 const loaded = () => ps(`(Get-Process selftest).Modules.FileName -match 'MetasequoiaImeTsf'`).trim();
 
 if (process.env.KOYUN_IME_PROBE) {
   const { chromium } = await import("playwright-core");
   const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=80,60", "--window-size=900,640"] });
   const w = await edge.newPage(); await w.setContent(`<title>KoyunWebTest</title><textarea id=a rows=5 cols=50></textarea>`); await w.click("#a");
-  for (let i = 0; i < 3; i++) { act("web-type nihao"); await wait(1500); shot(`edge-${i}`); act("web-type {SPACE}"); await wait(1500); console.log("Edge:", JSON.stringify(await w.locator("#a").inputValue())); }
+  for (let i = 0; i < 1; i++) { act("web-type nihao"); await wait(1500); shot(`edge-${i}`); act("web-type {SPACE}"); await wait(1500); console.log("Edge:", JSON.stringify(await w.locator("#a").inputValue())); }
   await edge.close();
 }
 
@@ -83,7 +83,7 @@ try {
 } catch (e) { check(false, "流程中断", e.message); }
 finally {
   shot("end");
-  if (failed) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $d; Get-ChildItem $d | Format-Table Name,Length | Out-String; Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-ChildItem -Recurse "$d\\logs" -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Encoding utf8 -Tail 150 }`));
+  if (failed) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $d; Get-ChildItem $d | Format-Table Name,Length | Out-String; Get-Process | Where-Object { $_.Name -match 'Metasequoia|Koyun|msime' } | Format-Table Id,Name,SessionId | Out-String; Get-ChildItem -Recurse "$d\\logs" -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.FullName)"; Get-Content $_.FullName -Encoding utf8 -Tail 60 }`));
   target?.kill(); server.close();
 }
 console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);
