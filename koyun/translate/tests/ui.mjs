@@ -17,14 +17,16 @@ const boot = { settings, keys: ["p1"], languages: [["en", "英语"], ["ja", "日
 function mock(boot) {
   const cbs = {}, events = {}; let n = 0;
   window.calls = []; window.fail = {}; window.delay = 30; window.reply = (t) => `EN(${t})`;
-  window.fire = (name, payload) => (events[name] ?? []).forEach((id) => cbs[id]({ event: name, id, payload }));
+  const label = new URLSearchParams(location.search).get("view") ?? "input";
+  // 与 Tauri 一致：没写明窗口的监听（Any）会收到发给所有窗口的消息。
+  window.fire = (name, payload, to = label) => (events[name] ?? []).forEach(([id, t]) => { if (t.kind === "Any" || t.label === to) cbs[id]({ event: name, id, payload }); });
   const cancelled = new Set(); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "input" }, currentWebview: { label: "input", windowLabel: "input" } },
+    metadata: { currentWindow: { label }, currentWebview: { label, windowLabel: label } },
     transformCallback(f) { const id = ++n; cbs[id] = f; return id; }, unregisterCallback(id) { delete cbs[id]; },
     async invoke(cmd, a) {
-      if (cmd === "plugin:event|listen") { (events[a.event] ??= []).push(a.handler); return a.handler; }
+      if (cmd === "plugin:event|listen") { (events[a.event] ??= []).push([a.handler, a.target]); return a.handler; }
       if (cmd.startsWith("plugin:")) { window.calls.push([cmd]); return; }
       window.calls.push([cmd, JSON.parse(JSON.stringify(a ?? {}))]);
       if (window.fail[cmd]) throw window.fail[cmd];
@@ -175,6 +177,12 @@ async function reopenModels() {
   const f = await open("settings", {}, { width: 860, height: 640 }); await f.page.evaluate(() => { window.fail.list_models = "这个服务不支持读取模型"; }); await f.page.getByRole("button", { name: "AI 服务" }).click();
   const b = f.page.getByRole("combobox", { name: "翻译模型", exact: true }); await b.click(); await f.page.getByText("可以直接手填模型名").waitFor(); await b.fill("custom"); check(await b.inputValue() === "custom", "读不到模型时说明原因并可手填"); await f.page.close();
 }
+async function windowsDoNotMix() {
+  const r = await open("reverse"); await r.page.evaluate((o) => window.fire("open", o, "input"), target);
+  await r.fire("open", { text: "Can you ship today?", auto: true, disabled: null, lang: "zh-CN" }); await r.page.getByText("EN(Can you ship today?)").waitFor(); check(true, "用过输入面板后，看懂外语面板仍能用"); await r.page.close();
+  const i = await open("input"); await i.fire("open", target); await i.page.evaluate(() => window.fire("open", { text: "x", auto: true, disabled: null, lang: "zh-CN" }, "reverse")); await i.page.waitForTimeout(200);
+  check(await i.page.getByText(/^填入 /).first().isVisible(), "用过看懂外语后，输入面板还记得目标窗口"); await i.page.close();
+}
 async function clumsyUser() {
   const paste = (box, text) => box.evaluate((el, text) => { const d = new DataTransfer(); d.setData("text", text); el.focus(); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, text);
   const K = "sk-" + "a1b2".repeat(8), blank = { settings: { providers: [], routes: { ...settings.routes, translate: { provider: "", model: "" } } }, keys: [] };
@@ -208,5 +216,5 @@ async function settingsFlow() {
 }
 async function dark() { const t = await open("input", { settings: { theme: "dark" } }); await t.fire("open", target); await t.src.fill("你好"); await t.src.press("Control+Enter"); await t.page.getByRole("button", { name: "填入" }).waitFor(); await t.shot("dark"); await t.page.close(); }
 
-await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, reopenModels, clumsyUser, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
+await Promise.all([inputFlow, composition, races, refusal, noTranslate, limits, voice, localVoice, voiceSettings, reverse, reopenModels, windowsDoNotMix, clumsyUser, settingsFlow, dark].map((f) => f().catch((e) => check(false, f.name, e.message.slice(0, 600)))));
 await browser.close(); server.close(); console.log(failed ? `${failed} FAILED` : "ALL OK"); process.exit(failed ? 1 : 0);

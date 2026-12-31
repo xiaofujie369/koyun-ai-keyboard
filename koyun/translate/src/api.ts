@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef } from "react";
 
 export type Route = { provider: string; model: string };
@@ -54,12 +55,12 @@ export function installModel(id: string, files: boolean, onText: (t: string) => 
   return call<boolean>("voice_model_install", { id, files, onProgress: channel }).finally(() => { live = false; });
 }
 
-/** 监听后端事件，始终调用最新的处理函数。 */
+/** 监听后端事件，始终调用最新的处理函数。必须写明本窗口：不写的话，发给别的窗口的消息也会收到。 */
 export function useEvent<T>(name: string, handler: (payload: T) => void) {
   const latest = useRef(handler);
   latest.current = handler;
   useEffect(() => {
-    const off = listen<T>(name, (e) => latest.current(e.payload));
+    const off = listen<T>(name, (e) => latest.current(e.payload), { target: getCurrentWebview().label });
     return () => { void off.then((f) => f()); };
   }, [name]);
 }
