@@ -280,7 +280,7 @@ export function SettingsView({ boot }: { boot: Boot }) {
         </>}
         {tab === "快捷键" && <>
           <p className="lead">点一下输入框再按组合键，按退格清除。</p>
-          <Row label="翻译输入"><Hotkey label="翻译输入快捷键" value={d.hotkeys.input} onChange={(v) => set({ hotkeys: { ...d.hotkeys, input: v } })} /></Row>
+          <Row label="打字翻译开关" hint="当前输入法不是 Koyun 时，打开翻译面板"><Hotkey label="翻译输入快捷键" value={d.hotkeys.input} onChange={(v) => set({ hotkeys: { ...d.hotkeys, input: v } })} /></Row>
           <Row label="看懂外语" hint="先选中文字再按"><Hotkey label="看懂外语快捷键" value={d.hotkeys.reverse} onChange={(v) => set({ hotkeys: { ...d.hotkeys, reverse: v } })} /></Row>
           <Row label="语音输入" hint="按一下开始，再按一下结束"><Hotkey label="语音输入快捷键" value={d.hotkeys.voice} onChange={(v) => set({ hotkeys: { ...d.hotkeys, voice: v } })} /></Row>
           {boot.hotkey_errors.map((e) => <p className="notice bad" role="alert" key={e}>{e}</p>)}
