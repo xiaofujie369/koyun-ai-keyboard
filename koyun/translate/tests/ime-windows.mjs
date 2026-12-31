@@ -93,6 +93,8 @@ try {
   await open("ime");
 
   const n = seen.length; toggle(); await wait(1200); act("type nihao "); check(await until(() => text() === "你好") && !visible(), "关掉翻译：恢复直接上屏", text()); await wait(1200); check(seen.length === n, "关掉后不再联网");
+  // 单独的标点会让 Server 断开重连一次：快打、慢打都不能丢字。
+  for (const [name, keys] of [["一口气打完", ["nihao ,shijie .nihao ,shijie ."]], ["标点后停一下", ["nihao ,", "shijie .", "nihao ,", "shijie ."]]]) { await clear(); for (const k of keys) { act(`type ${k}`); await wait(1200); } check(await until(() => text() === "你好，世界。你好，世界。"), `关着翻译，${name}：标点前后不丢字`, text()); }
 } catch (e) { check(false, "流程中断", e.message); }
 finally {
   shot("end");
