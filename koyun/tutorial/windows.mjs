@@ -22,11 +22,13 @@ const keys = (t) => w.evaluate((t) => { const k = document.getElementById("key")
 /** 一个键一个键打，像人一样。 */
 const type = async (t, ms = 130) => { for (const k of t.match(/\+?\{\w+\}|./g)) { act(`web-type ${k}`); await wait(ms); } };
 // 先不录，走一遍：输入法和词库要热起来，也确认打出来的字没错。
-const sentence = async (ms) => { for (const s of ["yangpin", "{SPACE}", "zhousi", "{SPACE}", "jichu", "{SPACE}", ",", "dagai", "{SPACE}", "wutian", "{SPACE}", "nengdao", "{SPACE}", "."]) await type(s, ms); };
+// 第一半句按哪种断法能打出“寄出”，由试打决定，录的时候照样打。
+const heads = [["yangpin", "zhousijichu"], ["yangpinzhousijichu"], ["yangpin", "zhousi", "jichuqu", "{BACK}"]]; let head = 0;
+const sentence = async (ms) => { for (const s of [...heads[head].flatMap((x) => (x[0] === "{" ? [x] : [x, "{SPACE}"])), ",", "dagai", "{SPACE}", "wutian", "{SPACE}", "nengdao", "{SPACE}", "."]) await type(s, ms); };
 const snap = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=New-Object Drawing.Bitmap 1280,720; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${O}\\${n}.png')`);
 const clear = async () => { await w.fill("#msg", ""); await wait(300); };
 await until(async () => { act("web-type {ESC}"); await clear(); await type("nihao"); await wait(400); act("web-type {SPACE}"); await wait(700); return (await msg()) === "你好"; }, "输入法启动", 90000); await clear();
-const rehearse = async (n) => { act("web-input"); await wait(1500); await sentence(60); const had = seen.length; try { await until(() => seen.at(-1)?.includes("样品周四寄出，大概五天能到。") && up(), `${n}：试打的字不对`); } catch (e) { snap(`wrong-${n}`); console.log(n, seen, had, act("float"), JSON.stringify(await msg())); throw e; } act("web-type {ESC}"); act("web-input"); await wait(2500); seen.length = 0; };
+const rehearse = async (n) => { for (;; head++) { act("web-input"); await wait(1500); await sentence(60); const good = await until(() => seen.at(-1)?.includes("样品周四寄出，大概五天能到。") && up(), n, 8000).then(() => true, () => false); console.log(n, head, good, seen.at(-1), act("float")); if (!good) snap(`wrong-${n}-${head}`); act("web-type {ESC}"); act("web-input"); await wait(2500); seen.length = 0; if (good) return; if (head + 1 >= heads.length) throw new Error(`${n}：试打的字不对`); } };
 await rehearse("window");
 const cdp = await ctx.newCDPSession(w), { windowId } = await cdp.send("Browser.getWindowForTarget"); await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } }); await wait(3000); await w.click("#msg"); await wait(6000);
 await rehearse("fullscreen");
