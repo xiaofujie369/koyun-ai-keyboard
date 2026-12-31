@@ -1,4 +1,4 @@
-// 录教程：真实中转站网页 + 真实面板界面 + 真实翻译。密钥只在内存里，录完就删。
+// 录教程：真实中转站网页 + 真实设置界面 + 真实翻译。打字部分由 windows.mjs 录。密钥只在内存里，录完就删。
 // node record.mjs <工作目录>，需要 state.json（可选）、wav/（voice.py 生成）、Xvfb 和 ffmpeg。
 import { createRequire } from "node:module"; import { execFileSync, spawn } from "node:child_process"; import fs from "node:fs"; import http from "node:http"; import path from "node:path"; import readline from "node:readline";
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)("playwright-core");
@@ -13,22 +13,15 @@ const bridge = spawn(path.join(app, "target/debug/examples/bridge"), { stdio: ["
 readline.createInterface({ input: bridge.stdout }).on("line", (l) => { const m = JSON.parse(l), w = waiting.get(m.id); if ("partial" in m) return w?.part?.(m.partial); waiting.delete(m.id); m.err ? w.no(m.err) : w.yes(m.ok); });
 const ask = (req, part) => new Promise((yes, no) => { const id = `r${++seq}`; waiting.set(id, { yes, no, part }); bridge.stdin.write(`${JSON.stringify({ ...req, id, key: KEY })}\n`); });
 const none = { provider: "", model: "" };
-let S = { schema: 1, providers: [], routes: { translate: none, premium: none, writing: none, asr: none, fallback: none }, voice_engine: "local", voice_model: "", target_lang: "en", reverse_lang: "zh-CN", tone: "natural", custom_prompt: "", realtime: false, insert_mode: "paste", hotkeys: { input: "Ctrl+Alt+Space", reverse: "Ctrl+Alt+T", voice: "Ctrl+Alt+Y" }, paused: false, theme: "light", opacity: 100, history_enabled: false, app_rules: [], glossary: [], panel_position: null };
+let S = { schema: 1, providers: [], routes: { translate: none, fallback: none }, target_lang: "en", tone: "natural", custom_prompt: "", hotkeys: { input: "Ctrl+Alt+Space" }, theme: "light", history_enabled: false, app_rules: [], glossary: [] };
 const endpoint = (r) => ({ url: S.providers.find((p) => p.id === r.provider)?.base_url, model: r.model });
-async function backend({ frame, page }, cmd, a) {
-  const all = (n, p) => Promise.all(page.frames().slice(1).map((f) => f.evaluate(([n, p]) => window.fire?.(n, p), [n, p]).catch(() => {})));
-  const el = (id, f, v) => page.evaluate(([id, f, v]) => { const e = document.getElementById(id); if (f === "h") e.style.height = `${v}px`; else e.hidden = v; }, [id, f, v]);
-  const view = new URL(frame.url()).searchParams.get("view");
+async function backend(_, cmd, a) {
   switch (cmd) {
-    case "bootstrap": return { settings: S, keys: KEY ? S.providers.map((p) => p.id) : [], languages: [["en", "英语"], ["ja", "日语"], ["ru", "俄语"], ["zh-CN", "简体中文"]], tones: [["natural", "自然"], ["business", "商务"]], hotkey_errors: [], version: "0.1.0" };
-    case "save_settings": S = a.settings; for (const p of S.providers) if (!/\/v1$/.test(p.base_url)) p.base_url = `${p.base_url.replace(/\/+$/, "")}/v1`; setTimeout(() => all("settings"), 50); return;
-    case "set_key": KEY = a.key; setTimeout(() => all("settings"), 50); return;
+    case "bootstrap": return { settings: S, keys: KEY ? S.providers.map((p) => p.id) : [], languages: [["en", "英语"], ["ja", "日语"], ["ru", "俄语"], ["zh-CN", "简体中文"]], tones: [["natural", "自然"], ["business", "商务"]], hotkey_ok: true, ime: "ready", version: "0.2.1" };
+    case "save_settings": S = a.settings; for (const p of S.providers) if (!/\/v1$/.test(p.base_url)) p.base_url = `${p.base_url.replace(/\/+$/, "")}/v1`; return;
+    case "set_key": KEY = a.key; return;
     case "list_models": return ask({ cmd: "models", url: S.providers[0].base_url });
-    case "test_model": { const t = Date.now(); const x = await ask({ cmd: "chat", ...endpoint({ provider: a.provider, model: a.model }), kind: "translate", text: "你好，很高兴认识你。", to: "en", tone: "natural" }); return `${((Date.now() - t) / 1000).toFixed(1)} 秒：${x}`; }
-    case "translate": return { text: await ask({ cmd: "chat", ...endpoint(S.routes.translate), kind: a.req.kind, text: a.req.text, to: a.req.target_lang, tone: a.req.tone }, (t) => void frame.evaluate(([id, t]) => window.push(id, t), [a.channel, t]).catch(() => {})), model: S.routes.translate.model, missing: [] };
-    case "insert": await el("input", "hidden", true); await page.evaluate((t) => { const m = document.getElementById("msg"); m.value = t; m.focus(); }, a.text); return { confirmed: true };
-    case "resize": return el(view, "h", a.height);
-    case "hide": return el(view, "hidden", true);
+    case "test_model": { const t = Date.now(); const x = await ask({ cmd: "chat", ...endpoint({ provider: a.provider, model: a.model }), text: "你好，很高兴认识你。", to: "en", tone: "natural" }); return `${((Date.now() - t) / 1000).toFixed(1)} 秒：${x}`; }
     default: return null;
   }
 }
@@ -67,6 +60,8 @@ await wait(1200); const t0 = Date.now() - 1000, marks = [];
 async function step(key, act = async () => {}) { marks.push({ key, at: (Date.now() - t0) / 1000 }); console.log(key); await Promise.all([wait(dur[key] * 1000 + 500), act()]); }
 
 await step("intro");
+let copied = process.env.DEMO_KEY; // 给了现成的密钥就只录设置部分，网页部分用以前录好的（splice.py 拼接）
+if (!copied) {
 await p.goto(`${SITE}/login`); await p.getByPlaceholder("请输入邮箱").waitFor(); let asked = 0;
 await step("mail", async () => { await click(p.getByPlaceholder("请输入邮箱")); await type(MAIL, 60); asked = Date.now() / 1000; await snap("1-login"); await click(p.getByRole("button", { name: "发送验证码" })); });
 await step("code", async () => { const c = execFileSync("python3", ["-I", `${W}/code.py`, String(asked)], { encoding: "utf8" }).trim(); const box = p.getByPlaceholder("6 位验证码"); await box.evaluate((e) => { e.style.filter = "blur(6px)"; }); await click(box); await type(c, 120); await click(p.getByRole("button", { name: "登录", exact: true })); await p.waitForURL(/dashboard/); });
@@ -81,7 +76,8 @@ await step("group", async () => { await click(d.getByText("选择分组").last()
 await step("quota", async () => { await click(d.getByPlaceholder("输入 USD 额度限制")); await type("2"); });
 await step("create", async () => { await click(d.getByRole("button", { name: "创建", exact: true })); await p.getByTitle("复制到剪贴板").first().waitFor(); });
 await step("copy", async () => { await wait(600); await go(p.getByTitle("复制到剪贴板").first()); await snap("6-copy"); await click(p.getByTitle("复制到剪贴板").first()); });
-const copied = (await p.evaluate(() => navigator.clipboard.readText())).trim(); if (!/^sk-\S{20,}$/.test(copied)) throw new Error("没有复制到密钥"); await ctx.storageState({ path: `${W}/state.json` });
+copied = (await p.evaluate(() => navigator.clipboard.readText())).trim(); if (!/^sk-\S{20,}$/.test(copied)) throw new Error("没有复制到密钥"); await ctx.storageState({ path: `${W}/state.json` });
+}
 
 await p.goto(local); await p.evaluate(() => { card(); document.getElementById("chat").hidden = true; document.getElementById("set").hidden = false; }); const s = p.frameLocator("#settings"); await s.locator("nav").waitFor();
 await step("add", async () => { await click(s.getByRole("button", { name: "AI 服务" })); await wait(500); await click(s.getByRole("button", { name: "添加 Sub2API" })); });
@@ -90,18 +86,9 @@ await step("paste", async () => { await click(s.getByLabel(/API Key/)); await p.
 await step("model", async () => { await snap("8-ok"); await wait(1800); await click(s.getByRole("combobox", { name: "翻译模型", exact: true })); await s.locator("[role=listbox] [role=option]").first().waitFor(); await wait(900); await snap("9-model"); await click(s.locator("[role=listbox] [role=option]").first()); });
 await step("test", async () => { await click(s.getByRole("button", { name: "测试翻译模型" })); await s.getByText(/\d 秒：/).waitFor(); await snap("10-test"); await wait(900); const save = s.getByRole("button", { name: "保存", exact: true }); if (await save.count()) await click(save); });
 
-await p.evaluate(() => { document.getElementById("set").hidden = true; document.getElementById("chat").hidden = false; });
-const show = (id, payload) => p.evaluate((id) => { document.getElementById(id).hidden = false; }, id).then(() => p.frames().find((f) => f.url().includes(`view=${id}`)).evaluate((x) => window.fire("open", x), payload));
-const i = p.frameLocator("#input"), T = { app: "聊天软件.exe", voice: false, password: false, elevated: false, disabled: false, target_lang: "en", tone: "natural" };
-await step("open", async () => { await click(p.locator("#msg")); await wait(1500); await keys("Ctrl + Alt + 空格"); await wait(500); await show("input", T); await i.getByLabel("原文", { exact: true }).click(); await wait(900); await snap("11-open"); await wait(900); await keys(); });
-await step("type", async () => { await type("样品周四寄出，大概五天能到。", 130); await keys("Ctrl + Enter"); await p.keyboard.press("Control+Enter"); await i.getByRole("button", { name: "填入" }).waitFor(); await snap("12-translated"); await wait(900); await keys(); });
-await step("fill", async () => { await wait(1500); await keys("Ctrl + Enter"); await p.keyboard.press("Control+Enter"); await wait(1200); await keys(); await snap("13-filled"); await wait(1500); await click(p.locator("#send")); });
-await step("reply", async () => { await p.evaluate(() => { const x = document.createElement("span"); x.className = "t"; x.textContent = "Perfect! lmk if the ETA slips, otherwise we're good to go."; log.append(x); }); await wait(1200); await p.evaluate(() => { const r = document.createRange(); r.selectNodeContents(log.lastChild); getSelection().removeAllRanges(); getSelection().addRange(r); }); await wait(900); await keys("Ctrl + Alt + T"); await show("reverse", { text: "Perfect! lmk if the ETA slips, otherwise we're good to go.", auto: true, disabled: null, lang: "zh-CN" }); await p.frameLocator("#reverse").getByRole("button", { name: "复制译文" }).waitFor(); await snap("14-reverse"); await wait(2500); await keys(); });
-await p.evaluate(() => { document.getElementById("reverse").hidden = true; getSelection().removeAllRanges(); });
-await step("plain", async () => { await click(p.locator("#msg")); await show("input", T); await i.getByLabel("原文", { exact: true }).click(); await type("好的，收到", 130); await wait(500); await snap("15-plain"); await click(i.getByRole("button", { name: "填原文" })); });
 await card("ime.shy521.com", "下载、图文教程、反馈问题都在这里"); await step("end"); await wait(600);
 rec.stdin.write("q"); await new Promise((r) => rec.on("close", r)); fs.writeFileSync(`${W}/marks.json`, JSON.stringify(marks));
 
 // 用完就删掉演示密钥。
-await p.goto(`${SITE}/keys`); await p.getByTitle("复制到剪贴板").first().waitFor(); await p.locator("table").getByRole("button", { name: "删除" }).first().click(); await wait(600); await p.getByRole("dialog").last().getByRole("button", { name: /删除|确/ }).last().click(); await wait(1500); console.log("剩余密钥", await p.getByTitle("复制到剪贴板").count());
+if (!process.env.DEMO_KEY) { await p.goto(`${SITE}/keys`); await p.getByTitle("复制到剪贴板").first().waitFor(); await p.locator("table").getByRole("button", { name: "删除" }).first().click(); await wait(600); await p.getByRole("dialog").last().getByRole("button", { name: /删除|确/ }).last().click(); await wait(1500); console.log("剩余密钥", await p.getByTitle("复制到剪贴板").count()); }
 await ctx.close(); fs.rmSync(profile, { recursive: true }); bridge.kill(); server.close();

@@ -7,7 +7,6 @@
 #key{position:absolute;right:46px;top:46px;font-size:34px;font-weight:700;background:#ffd25e;color:#1d2a1f;padding:12px 26px;border-radius:12px;z-index:8;box-shadow:0 6px 20px #06281a66}#demo{position:absolute;right:16px;bottom:10px;font-size:13px;color:#d5e8de}
 </style><div id="card"><h1></h1><p></p><p></p></div>
 <div id="chat"><header>Maria（示意聊天窗口）</header><div id="log"><span class="t">Hi! When can you ship the samples?</span></div><div id="bar"><textarea id="msg" placeholder="输入消息"></textarea><button id="send">发送</button></div></div>
-<iframe class="pan" id="input" src="index.html?view=input" style="top:330px" hidden></iframe><iframe class="pan" id="reverse" src="index.html?view=reverse" style="top:262px" hidden></iframe>
-<div id="set" hidden><b>Koyun 翻译 · 设置</b><iframe id="settings" src="index.html?view=settings"></iframe></div><div id="key" hidden></div><div id="demo">演示画面：界面与软件相同，译文由真实中转站返回</div>
+<div id="set" hidden><b>Koyun 输入法设置</b><iframe id="settings" src="index.html"></iframe></div><div id="key" hidden></div><div id="demo">演示画面：界面与软件相同，译文由真实中转站返回</div>
 <script>send.onclick=()=>{const s=document.createElement("span");s.className="m";s.textContent=msg.value;log.append(s);msg.value=""};
 const card=(h,a,b)=>{const c=document.getElementById("card");c.hidden=!h;c.querySelector("h1").textContent=h||"";const p=c.querySelectorAll("p");p[0].textContent=a||"";p[1].textContent=b||""}</script></html>

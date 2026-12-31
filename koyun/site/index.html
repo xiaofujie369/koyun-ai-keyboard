@@ -39,28 +39,25 @@ button{font:650 17px inherit;font-family:inherit;background:var(--brand);color:#
 <tr><td>跟家人、同事说中文</td><td>关着翻译直接打字</td></tr>
 <tr><td>这一句要翻译</td><td>按 <b>Ctrl + Alt + 空格</b> 打开，打完按 <b>Enter</b></td></tr>
 <tr><td>开着翻译，但这一句想发中文</td><td>按 <b>Shift + Enter</b>，或点浮窗的上一行。整句不要就按 <b>Esc</b></td></tr>
-<tr><td>某个软件永远不要翻译，比如网银</td><td>设置里的“应用规则”，添加它的程序名，勾选“停用”</td></tr>
-<tr><td>某个软件固定译成某种语言</td><td>同样在“应用规则”里，给它选好语言和语气</td></tr>
-<tr><td>不翻译了</td><td>再按一次 <b>Ctrl + Alt + 空格</b>，或点“译”</td></tr>
+<tr><td>某个软件永远不要翻译，比如网银</td><td>设置里的“按程序设置”，添加它的程序名，勾选“不翻译”</td></tr>
+<tr><td>某个软件固定译成某种语言</td><td>同样在“按程序设置”里，给它选好语言和语气</td></tr>
+<tr><td>不翻译了</td><td>再按一次 <b>Ctrl + Alt + 空格</b>，或点“译”。没填完的中文会原样留下</td></tr>
 <tr><td>只想要输入法</td><td>不打开“译”就行，也不用填密钥</td></tr></table></div></div></div>
 <div class="band dark" id="privacy"><div class="in"><h2>你的内容去了哪里</h2><table><tr><th>你做的事</th><th>内容去向</th></tr>
-<tr><td>用输入法打字、选词</td><td>留在你的电脑</td></tr><tr><td>用语音说话（默认）</td><td>在你的电脑上识别，录音不保存</td></tr><tr><td>开着“译”打字</td><td>这一句发给你自己填写的 AI 服务</td></tr><tr><td>安装、使用、崩溃</td><td>不统计，不上报</td></tr><tr><td>点这个网站的下载</td><td>只记日期和版本的次数，不存 IP</td></tr></table>
+<tr><td>用输入法打字、选词</td><td>留在你的电脑</td></tr><tr><td>开着“译”打字</td><td>这一句发给你自己填写的 AI 服务</td></tr><tr><td>安装、使用、崩溃</td><td>不统计，不上报</td></tr><tr><td>点这个网站的下载</td><td>只记日期和版本的次数，不存 IP</td></tr></table>
 <p style="margin-top:20px">密码框里不会触发翻译。API Key 存在 Windows 凭据管理器。全部代码可以<a href="https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/PRIVACY.md">自己核对</a>。</p></div></div>
 <div class="band" id="limits" style="padding-bottom:0"><div class="in"><h2>一次最多输入多少</h2><div class="nums">
-<div><b>500 字</b><p>边打边译的一句。标点、空格和字母都各算一个字。快到时先按 Enter 填进去，再接着打。</p></div>
-<div><b>8000 字</b><p>选中外语看中文，或用独立的翻译面板粘贴长文。超出时会显示超了多少，不会偷偷截断。</p></div>
-<div><b>120 秒</b><p>一次语音的时长。到时间自动停止并开始翻译，已经说的不会丢。</p></div>
-<div><b>2000 字符</b><p>只在你改用“逐字输入”时限制译文长度。默认的“粘贴”没有这个限制。</p></div></div>
-<p>一两句话通常 2 到 4 秒译完；接近 8000 字时可能要两三分钟，建议分段。很长的内容还要看你用的 AI 模型一次能输出多少。模型没写完时会明确提示，不会把半截译文当成完整的。</p></div></div>
-<div class="band" id="install"><div class="in two"><div><h2>安装</h2><ul><li>安装包没有代码签名，Windows 会提示“未知发布者”。点“更多信息”，再点“仍要运行”。</li><li>按 <b>Win + 空格</b> 切到 Koyun 输入法。</li><li>要翻译的话，填一次中转站地址和 Key：从开始菜单打开“Koyun 翻译设置”，进“AI 服务”，点“保存并读取模型”，再从列表里选一个。可以搜索，也可以手填。</li><li>第一次用语音会问你要不要下载识别模型（134 MB），支持中英混说。</li></ul>{{check}}<p><a href="https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/koyun/docs/USAGE.md">完整使用说明</a></p></div>
-<div><h2>先知道这几件事</h2><ul><li>这是第一批测试版，还没有在每个聊天软件里试过，填不进去请告诉我们。</li><li>翻译需要你自己的 AI 服务：OpenAI，或任何兼容它接口的服务，例如 Sub2API。打字和本机语音不需要。</li><li>快捷键在管理员身份运行的程序里可能没反应，这时点“译”按钮。</li><li>目前只有 Windows 版。</li></ul></div></div></div>
+<div><b>500 字</b><p>边打边译的一句。标点、空格和字母都各算一个字。快到时先按 Enter 填进去，再接着打。</p></div></div>
+<p>一两句话通常 2 到 4 秒译完。模型没写完时会明确提示，不会把半截译文当成完整的。</p></div></div>
+<div class="band" id="install"><div class="in two"><div><h2>安装</h2><ul><li>安装包没有代码签名，Windows 会提示“未知发布者”。点“更多信息”，再点“仍要运行”。</li><li>按 <b>Win + 空格</b> 切到 Koyun 输入法。</li><li>要翻译的话，填一次中转站地址和 Key：从开始菜单打开“Koyun 输入法设置”，进“AI 服务”，点“保存并读取模型”，再从列表里选一个。可以搜索，也可以手填。</li><li>已经装过旧版的，直接装新版就行，设置和密钥都保留。</li></ul>{{check}}<p><a href="https://github.com/xiaofujie369/koyun-ai-keyboard/blob/main/koyun/docs/USAGE.md">完整使用说明</a></p></div>
+<div><h2>先知道这几件事</h2><ul><li>这是第一批测试版，还没有在每个聊天软件里试过，填不进去请告诉我们。</li><li>翻译需要你自己的 AI 服务：OpenAI，或任何兼容它接口的服务，例如 Sub2API。只打字不需要。</li><li>快捷键在管理员身份运行的程序里可能没反应，这时点“译”按钮。</li><li>目前只有 Windows 版。</li></ul></div></div></div>
 <div class="band" id="feedback"><div class="in two"><div><h2>哪里不好用，告诉我们</h2><p>写清楚在哪个软件里、按了什么、看到了什么，最容易查出原因。</p><p>请不要写 API Key、密码或聊天内容。也可以在 <a href="https://github.com/xiaofujie369/koyun-ai-keyboard/issues">GitHub</a> 上公开提。</p></div>
 <form id="f"><label>类型<select name="kind">{{kinds}}</select></label><label>在哪个软件里<input name="app" maxlength="80" placeholder="例如 微信 4.0"></label>
 <label class="w">发生了什么<textarea name="text" required minlength="5" maxlength="4000"></textarea></label>
 <label>Windows 版本<input name="windows" maxlength="80" placeholder="例如 Windows 11 24H2"></label><label>Koyun 版本<input name="version" maxlength="40" value="{{version}}" placeholder="设置 → 关于"></label>
 <label class="w">联系方式（可不填，只用来回复你）<input name="contact" maxlength="120" placeholder="邮箱或 Telegram"></label>
 <label class="hp" aria-hidden="true">网站<input name="website" tabindex="-1" autocomplete="off"></label><button>提交</button><p id="said" role="status"></p></form></div></div>
-<footer class="band" style="padding-block:28px"><div class="in">输入法基于开源的 <a href="https://github.com/metasequoiaime/msime">水杉输入法</a> 改造，独立发布，与原项目无关。粘贴功能用到 <a href="https://github.com/cjpais/Handy">Handy</a> 的代码，语音识别用 <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>。</div></footer>
+<footer class="band" style="padding-block:28px"><div class="in">输入法基于开源的 <a href="https://github.com/metasequoiaime/msime">水杉输入法</a> 改造，独立发布，与原项目无关。</div></footer>
 <script>{
 const f=document.getElementById("f"),said=document.getElementById("said");
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");b.disabled=true;said.textContent="正在提交…";
