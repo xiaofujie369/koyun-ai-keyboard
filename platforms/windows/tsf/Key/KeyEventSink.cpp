@@ -4003,8 +4003,11 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
     Global::firefox_like_cnt = 0;
 
     /* Send key event to server process */
-    // 草稿的键只在这里处理，Server 的会话不知道它们。
-    if (*pIsEaten && !isNoOpForwardDelete && KeystrokeState.Function != FUNCTION_KOYUN_DRAFT)
+    // 草稿的键只在这里处理，Server 的会话不知道它们；没在组字时的标点直接进草稿，也不发。
+    const bool draftPunctuation = KeystrokeState.Function == FUNCTION_PUNCTUATION && _DraftCapturing() &&
+                                  !_IsComposing() && _candidateMode == CANDIDATE_NONE && _pCompositionProcessorEngine &&
+                                  _pCompositionProcessorEngine->GetVirtualKeyLength() == 0;
+    if (*pIsEaten && !isNoOpForwardDelete && KeystrokeState.Function != FUNCTION_KOYUN_DRAFT && !draftPunctuation)
     {
         // 检查是否应该跳过发送此键到服务器，由于长度限制。
         // 当达到限制时，我们只阻止字符输入键（FUNCTION_INPUT）。
