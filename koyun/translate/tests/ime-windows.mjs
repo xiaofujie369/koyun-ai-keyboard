@@ -36,7 +36,7 @@ const text = () => act("read"); const visible = () => /^-?\d+ /.test(act("float"
 const clear = async () => { const n = text().length; for (let i = 0; i < n; i++) act("type {BACK}"); await until(() => !text()); };
 const toggle = () => act("hotkey-input");
 const read = (which = "") => act(which.startsWith("b") ? "b:read" : which === "2" ? "read-2" : "read");
-const wipe = async (prefix = "") => { act(`${prefix}type {ESC}`); for (let i = 0; i < 40 && act(`${prefix}read`); i++) act(`${prefix}type {BACK}`); };
+const wipe = async (prefix = "") => { act(`${prefix}type {ESC}`); for (let i = 0; i < 150 && act(`${prefix}read`); i++) act(`${prefix}type {BACK}`); };
 
 // 人会怎么乱来：鼠标点、手快、写到一半换窗口、换输入框、换标签页、关掉翻译。
 async function switching() {
