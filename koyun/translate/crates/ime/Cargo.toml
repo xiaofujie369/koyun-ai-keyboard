@@ -1,0 +1,20 @@
+[package]
+name = "koyun-ime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "koyun_translate"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+koyun-core = { path = "../core" }
+tokio = { version = "1", features = ["rt", "time", "net", "macros"] }
+tokio-util = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+koyun-platform = { path = "../platform" }
+
+[dev-dependencies]
+serde_json = "1"

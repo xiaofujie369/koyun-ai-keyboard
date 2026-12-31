@@ -335,6 +335,10 @@ WCHAR CMetasequoiaIME::_GetFollowingDocumentChar(TfEditCookie ec, _In_ ITfContex
 
 WCHAR CMetasequoiaIME::_GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In_ ITfContext *pContext)
 {
+    if (_DraftCapturing())
+    {
+        return _DraftLastChar();
+    }
     if (_smartPunctuationShadowValid)
     {
         return _smartPunctuationShadowChar;
@@ -344,7 +348,7 @@ WCHAR CMetasequoiaIME::_GetPrecedingCharForSmartPunctuation(TfEditCookie ec, _In
 
 bool CMetasequoiaIME::_CanConvertSmartPunctuationSpace() const
 {
-    return _smartPunctuationSpaceArmed &&
+    return _smartPunctuationSpaceArmed && !_DraftCapturing() &&
            Global::SmartPunctuationSpaceConvertEnabled.load(std::memory_order_relaxed) &&
            _IsFocusSessionCurrent(_smartPunctuationSpaceFocusToken) &&
            GetForegroundWindow() == _smartPunctuationSpaceForegroundWindow;
@@ -354,7 +358,7 @@ bool CMetasequoiaIME::_CanRevertSmartPunctuation(WCHAR wch) const
 {
     const bool sameKey = wch == _smartPunctuationRevertAscii ||
                          (_smartPunctuationRevertAscii == L'/' && wch == L'\\');
-    return _smartPunctuationRevertArmed && wch != 0 && sameKey &&
+    return _smartPunctuationRevertArmed && !_DraftCapturing() && wch != 0 && sameKey &&
            Global::SmartPunctuationRepeatToChineseEnabled.load(std::memory_order_relaxed) &&
            GetTickCount64() <= _smartPunctuationRevertDeadline &&
            _IsFocusSessionCurrent(_smartPunctuationRevertFocusToken) &&
@@ -639,7 +643,7 @@ void CMetasequoiaIME::_PushPairedPunctuation(WCHAR opening, WCHAR closing)
 
 WCHAR CMetasequoiaIME::_CandidateCommitPairedClosing(const std::wstring &text) const
 {
-    if (!Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
+    if (_DraftCapturing() || !Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) ||
         Global::IsPairedPunctuationExcludedProcess(Global::current_process_name))
     {
         return 0;
@@ -907,7 +911,7 @@ bool CMetasequoiaIME::_QueueRepeatedSmartPunctuationReplacement(WCHAR wch)
     // Backspace rejection means the ASCII form is already gone. Treating the
     // next press as "replace the still-visible ASCII punct" would SendInput a
     // Backspace into the preceding character instead.
-    if (!_smartPunctuationCommittedAscii || _smartPunctuationAsciiRejected || _smartPunctuationKey != wch ||
+    if (_DraftCapturing() || !_smartPunctuationCommittedAscii || _smartPunctuationAsciiRejected || _smartPunctuationKey != wch ||
         _smartPunctuationCommitTick == 0 || _msgWndHandle == nullptr || _pCompositionProcessorEngine == nullptr ||
         _IsComposing() || _candidateMode != CANDIDATE_NONE ||
         !Global::SmartPunctuationEnabled.load(std::memory_order_relaxed) ||
@@ -1410,11 +1414,29 @@ HRESULT CMetasequoiaIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *
 //
 //----------------------------------------------------------------------------
 
+HRESULT CMetasequoiaIME::_EmptyCompositionText(TfEditCookie ec)
+{
+    ITfRange *range = nullptr;
+    HRESULT hr = _pComposition ? _pComposition->GetRange(&range) : E_FAIL;
+    if (SUCCEEDED(hr) && range)
+    {
+        hr = SafeRangeSetText(range, ec, 0, nullptr, 0);
+        range->Release();
+    }
+    return hr;
+}
+
 HRESULT CMetasequoiaIME::_CommitTextWithCursor(TfEditCookie ec, ITfContext *context,
                                                 const std::wstring &text, std::size_t suffixUnits,
                                                 bool *canRefresh)
 {
     if (canRefresh) *canRefresh = false;
+    if (context && _DivertToDraft(ec, context, text.data(), text.size()))
+    {
+        // 草稿里没有光标：整段文字照收，组字照常结束。
+        if (canRefresh) *canRefresh = true;
+        return _HandleCompleteCommitFirst(ec, context);
+    }
     if (!context || text.size() >= static_cast<std::size_t>((std::numeric_limits<LONG>::max)()) ||
         !msime::tsf::ValidCursorCommit(std::wstring_view(text), suffixUnits)) return E_INVALIDARG;
     struct ReleaseRange { void operator()(ITfRange *value) const { if (value) value->Release(); } };
@@ -1548,6 +1570,10 @@ HRESULT CMetasequoiaIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *p
     HRESULT hr = E_FAIL;
     PerfTimer timer;
 
+    if (_DivertToDraft(ec, pContext, pstrAddString->Get(), pstrAddString->GetLength()))
+    {
+        return S_OK;
+    }
     if (_pComposition != nullptr)
     {
         PerfTimer directSetTimer;
@@ -1593,6 +1619,11 @@ HRESULT CMetasequoiaIME::_InsertTextToComposition(TfEditCookie ec, _In_ ITfConte
     if (_pComposition == nullptr)
     {
         return E_FAIL;
+    }
+
+    if (_DivertToDraft(ec, pContext, pstrAddString->Get(), pstrAddString->GetLength()))
+    {
+        return S_OK;
     }
 
     ITfRange *pRangeComposition = nullptr;

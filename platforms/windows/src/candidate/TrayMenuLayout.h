@@ -79,6 +79,7 @@ struct TrayMenuTheme {
 // What the menu shows, sampled by the Server each time the card opens or redraws after a switch.
 struct TrayMenuState {
   bool floating_toolbar = false;
+  bool koyun_translate = false;
   // The focused TIP's reported modes. Unknown (no focused session, or the Server could not read them without waiting) disables the rows instead of guessing a default.
   std::optional<bool> chinese, fullwidth, chinese_punctuation;
   // The Engine's own English mode: the TIP still reports Chinese, but letters are typed as English until it is left.
@@ -405,7 +406,8 @@ tray_menu_items(const TrayMenuCapabilities &capabilities,
        capabilities.voice_input, false, false);
   separator();
   // 云剪贴板和云词库紧接在表情所在的工具条之后，macOS 把它们排在表情面板之后、屏幕键盘之前；工具条放不下第六、七格，各占一行。云剪贴板面板像表情面板的剪贴板页一样把条目输入编辑器。
-  row(TrayMenuCommand::OpenPromotion, "翻译输入…", true, false);
+  row(TrayMenuCommand::ToggleKoyunTranslate, "打字翻译", true, state.koyun_translate, "Ctrl+Alt+Space");
+  row(TrayMenuCommand::OpenPromotion, "翻译设置…", true, false);
   // 今天有卡在等、没在组字、共享应用在场时才列出，没有就不占一行：这是被动的提醒，不是一个总在那里的入口。文案和条件与 macOS 输入菜单、Linux 菜单相同（common/VocabularyDueMenu.h）。
   if (capabilities.vocabulary_panel)
     if (auto label = vocabulary_due::menu_label(state.vocabulary_due, state.composing))

@@ -1,3 +1,4 @@
+#include "../../common/KoyunDraft.h"
 #include "../../common/CharacterWidthText.h"
 #include "Private.h"
 #include "Globals.h"
@@ -1040,6 +1041,18 @@ HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITf
         return S_OK;
     }
 
+    if (!_voiceCompositionActive && _DraftCapturing() && _pComposition == nullptr)
+    {
+        // 说到一半的话显示在浮窗里，不写进应用；说完了和打的字一样进草稿。
+        if (!_DraftHere())
+        {
+            _draftText.clear();
+        }
+        _draftWindow = GetFocus();
+        _NoteDraftPoint(ec, pContext);
+        _SendDraft(koyun::draft_partial, text);
+        return S_OK;
+    }
     if (!_voiceCompositionActive)
     {
         if (_pCompositionProcessorEngine)
@@ -1096,6 +1109,10 @@ HRESULT CMetasequoiaIME::_HandleCancelVoiceComposition(TfEditCookie ec, _In_ ITf
 {
     if (!_voiceCompositionActive && _pComposition == nullptr)
     {
+        if (_DraftCapturing())
+        {
+            _SendDraft(0);
+        }
         return S_OK;
     }
     _voiceCompositionActive = false;
@@ -2484,7 +2501,7 @@ HRESULT CMetasequoiaIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITf
         }
     }
 
-    const bool pairedPunctuationEnabled = !capsLockAscii &&
+    const bool pairedPunctuationEnabled = !capsLockAscii && !_DraftCapturing() &&
                                           Global::PairedPunctuationEnabled.load(std::memory_order_relaxed) &&
                                           !Global::IsPairedPunctuationExcludedProcess(Global::current_process_name);
     if (pairedPunctuationEnabled && !_IsComposing() && _candidateMode == CANDIDATE_NONE)

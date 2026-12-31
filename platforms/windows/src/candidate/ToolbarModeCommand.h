@@ -101,6 +101,7 @@ tray_menu_mode_command(TrayMenuCommand command, std::optional<bool> chinese,
   case TrayMenuCommand::ShowSchemes:
   case TrayMenuCommand::ShowThemes:
   case TrayMenuCommand::ShowMain:
+  case TrayMenuCommand::ToggleKoyunTranslate:
     break;
   }
   return {};

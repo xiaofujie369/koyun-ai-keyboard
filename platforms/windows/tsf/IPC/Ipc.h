@@ -219,6 +219,8 @@ inline std::atomic_bool MentionModeEnabled{false};
 // 焦点会话的 Engine 处于它自己的英文模式，TIP 从 compartment 看不到（那里仍是中文）：Server 用 DedicatedEnglishChanged 推送权威值，TIP 吞下 Ctrl+Shift+E 时先行翻转，见 DedicatedEnglishMirror。打开时，笔画方案空闲时的字母交给 Engine 而不是应用（scheme::LetterPassesWhileIdle）。
 inline msime::windows::DedicatedEnglishMirror DedicatedEnglish;
 inline std::atomic_bool CapsLockEnabled{false};
+// 翻译开关：打开后中文不直接上屏，见 Koyun/DraftInput.cpp。
+inline std::atomic_bool KoyunTranslateMode{false};
 inline std::atomic_bool TsfDiagnosticLogEnabled{false};
 inline thread_local bool g_connected = false;
 

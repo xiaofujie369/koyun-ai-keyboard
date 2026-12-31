@@ -106,6 +106,13 @@ public:
   void set_keyboard_action(Action action) { keyboard_action_ = std::move(action); }
   void set_hide_action(Action action) { hide_action_ = std::move(action); }
   void set_handwriting_action(Action action) { handwriting_action_ = std::move(action); }
+  void set_translate_action(Action action) { translate_action_ = std::move(action); }
+  // 「译」按钮的开关状态，开着时用强调色。
+  void set_translate(bool on) {
+    if (translate_ == on) return;
+    translate_ = on;
+    if (window_) InvalidateRect(window_, nullptr, FALSE);
+  }
   void set_voice_action(Action action) { voice_action_ = std::move(action); }
   // 切换输入方案按钮：在按钮旁边弹出方案菜单。
   void set_input_scheme_action(MenuAction action) { input_scheme_action_ = std::move(action); }
@@ -176,6 +183,8 @@ private:
   Action hide_action_;
   Action handwriting_action_;
   Action voice_action_;
+  Action translate_action_;
+  bool translate_ = false;
   MenuAction input_scheme_action_;
   MenuAction context_menu_action_;
   Action activity_action_;

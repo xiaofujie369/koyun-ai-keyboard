@@ -298,6 +298,32 @@ bool PredictionCaretPoint(TfEditCookie ec, _In_ ITfContext *context, _In_ ITfRan
 }
 } // namespace
 
+void CMetasequoiaIME::_NoteDraftPoint(TfEditCookie ec, _In_ ITfContext *pContext)
+{
+    TF_SELECTION selection = {};
+    ULONG fetched = 0;
+    POINT point = {};
+    if (SUCCEEDED(pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) && fetched == 1 &&
+        selection.range)
+    {
+        ITfRange *caret = nullptr;
+        if (SUCCEEDED(selection.range->Clone(&caret)) && caret)
+        {
+            if (SUCCEEDED(caret->Collapse(ec, TF_ANCHOR_END)) && PredictionCaretPoint(ec, pContext, caret, &point))
+            {
+                _draftPoint = point;
+            }
+            caret->Release();
+        }
+        selection.range->Release();
+    }
+    // 刚改过文字的应用常常还量不出位置，沿用上一次的；一次都没量到时用候选窗报过的锚点。
+    if (_draftPoint.x == 0 && _draftPoint.y == 0)
+    {
+        _draftPoint = POINT{Global::Point[0], Global::Point[1]};
+    }
+}
+
 void CMetasequoiaIME::_ForgetPrediction()
 {
     _predictionGeneration = 0;

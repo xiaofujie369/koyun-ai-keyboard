@@ -21,11 +21,13 @@ struct FloatingToolbarSettings {
   bool voice = false;
   // 顶层偏好 `show_app_logo`：关掉时左端画两列三行圆点的握把而不是 logo，仍然可以拖动。读不到时按新装处理，不画 logo，与 macOS 一致。
   bool show_logo = false;
+  // Koyun 的翻译开关：没有偏好项，正式界面总是画。
+  bool translate = false;
   bool operator==(const FloatingToolbarSettings &other) const {
     return scale_percent == other.scale_percent && font_size == other.font_size &&
            items == other.items && language == other.language &&
            input_scheme == other.input_scheme && handwriting == other.handwriting &&
-           voice == other.voice && show_logo == other.show_logo;
+           voice == other.voice && show_logo == other.show_logo && translate == other.translate;
   }
   bool valid() const {
     return scale_percent >= 75 && scale_percent <= 150 &&
@@ -76,8 +78,9 @@ inline std::vector<int> floating_toolbar_slots(const FloatingToolbarSettings &se
                                                bool handwriting_offered = true) {
   const auto &items = settings.items;
   std::vector<int> result;
-  result.reserve(10);
+  result.reserve(11);
   if (settings.language) result.push_back(0);
+  if (settings.translate) result.push_back(12);
   if (settings.input_scheme) result.push_back(11);
   if (items[1]) result.push_back(2);
   if (items[2]) result.push_back(1);

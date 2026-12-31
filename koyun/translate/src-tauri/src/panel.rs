@@ -169,7 +169,7 @@ pub fn register_hotkeys(app: &AppHandle) {
         return;
     }
     let mut errors = vec![];
-    for (name, combo, action) in [("翻译输入", keys.input, 0u8), ("反向翻译", keys.reverse, 1), ("语音输入", keys.voice, 2)] {
+    for (name, combo, action) in [("打字翻译开关", keys.input, 0u8), ("反向翻译", keys.reverse, 1), ("语音输入", keys.voice, 2)] {
         if combo.is_empty() {
             continue;
         }
@@ -180,7 +180,12 @@ pub fn register_hotkeys(app: &AppHandle) {
         let r = gs.on_shortcut(shortcut, move |app, _, e| {
             if e.state() == ShortcutState::Pressed {
                 match action {
-                    0 => open_input(app, false),
+                    0 => background(app, |app| {
+                        // 正用着 Koyun 输入法就开关它的打字翻译；别的输入法或输入法没装时才弹窗口。
+                        if !os::toggle_ime() {
+                            open_input(app, false);
+                        }
+                    }),
                     1 => open_reverse(app),
                     _ => open_input(app, true),
                 }

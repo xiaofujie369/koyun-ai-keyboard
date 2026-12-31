@@ -54,5 +54,7 @@ enum class TrayMenuCommand {
   ShowSchemes,
   ShowThemes,
   ShowMain,
+  // Koyun：打字翻译的开关。
+  ToggleKoyunTranslate,
 };
 } // namespace msime::windows

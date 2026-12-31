@@ -1,9 +1,10 @@
 use crate::{os, panel, voice, App};
 use koyun_core::{
     provider::{origin, Endpoint, Error},
+    run::{self, Translation},
     settings::{InsertMode, Route, Settings, Term, VoiceEngine, LANGUAGES, TONES},
     store::HistoryItem,
-    translate::{self, Kind, Message},
+    translate::{self, Kind},
 };
 use koyun_platform::Outcome;
 use serde::{Deserialize, Serialize};
@@ -101,12 +102,7 @@ pub fn delete_key(app: AppHandle, w: WebviewWindow, provider: String) -> Res<()>
 }
 
 fn endpoint(s: &Settings, r: &Route) -> Result<Endpoint, Error> {
-    if !r.is_set() {
-        return Err(Error::NotConfigured);
-    }
-    let p = s.provider(&r.provider).ok_or(Error::NotConfigured)?;
-    let key = os::key_get(&p.id, &origin(&p.base_url)).ok_or(Error::NoKey)?;
-    Ok(Endpoint::new(p, key, &r.model))
+    run::endpoint(s, r, &os::key_get)
 }
 
 #[tauri::command]
@@ -138,14 +134,6 @@ pub struct Request {
     premium: bool,
 }
 
-#[derive(Clone, Serialize)]
-pub struct Translation {
-    text: String,
-    model: String,
-    /// 没能保住的专有名词、网址等。
-    missing: Vec<String>,
-}
-
 struct Job<'a>(&'a App, String);
 impl<'a> Job<'a> {
     fn start(app: &'a App, id: &str) -> (Self, CancellationToken) {
@@ -172,48 +160,13 @@ pub async fn translate(st: State<'_, App>, req: Request, on_text: Channel<String
         return Err(format!("一次最多翻译 {} 字", translate::MAX_INPUT_CHARS));
     }
     let s = st.settings.lock().unwrap().clone();
-    let r = &s.routes;
-    let route = match req.kind {
-        Kind::Polish if r.writing.is_set() => &r.writing,
-        _ if req.premium && r.premium.is_set() => &r.premium,
-        _ => &r.translate,
-    };
-    let mut ep = endpoint(&s, route).map_err(|e| e.to_string())?;
-    let mut p = translate::build(req.kind, text, &req.target_lang, &req.tone, &s.custom_prompt, &s.glossary);
     let (_job, cancel) = Job::start(&st, &req.id);
-    let mut result = None;
-    for round in 0..2 {
-        let shown = std::sync::atomic::AtomicBool::new(false);
-        let mut emit = |full: &str| {
-            let t = translate::strip_think(full);
-            if !t.is_empty() {
-                shown.store(true, std::sync::atomic::Ordering::Relaxed);
-                let _ = on_text.send(p.protected.restore(t).0);
-            }
-        };
-        let mut out = st.api.chat(&ep, &p.messages, &cancel, &mut emit).await;
-        if matches!(out, Err(ref e) if *e != Error::Cancelled) && !shown.load(std::sync::atomic::Ordering::Relaxed) && route != &r.fallback {
-            if let Ok(f) = endpoint(&s, &r.fallback) {
-                ep = f;
-                out = st.api.chat(&ep, &p.messages, &cancel, &mut emit).await;
-            }
-        }
-        let out = out.map_err(|e| e.to_string())?;
-        let cleaned = translate::clean(&out, text);
-        if cleaned.is_empty() {
-            return Err(Error::Empty.to_string());
-        }
-        let (t, missing) = p.protected.restore(&cleaned);
-        let ok = missing.is_empty();
-        result = Some(Translation { text: t, model: ep.model.clone(), missing });
-        if ok || round == 1 {
-            break;
-        }
-        // 丢了占位符：指出来再译一次，仍然丢失就提示用户。
-        p.messages.push(Message { role: "assistant", content: cleaned });
-        p.messages.push(Message { role: "user", content: "Some ⟦…⟧ tokens are missing. Output the full result again with every token in place, and nothing else.".into() });
-    }
-    result.ok_or_else(|| Error::Empty.to_string())
+    let job = run::Job { kind: req.kind, text, target_lang: &req.target_lang, tone: &req.tone, premium: req.premium };
+    run::run(&st.api, &s, &os::key_get, job, &cancel, |t| {
+        let _ = on_text.send(t);
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

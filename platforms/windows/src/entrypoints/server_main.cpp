@@ -46,6 +46,7 @@
 #include "InputModeHudWindow.h"
 #include "InputModeHudTarget.h"
 #include "InputStateHudFeedback.h"
+#include "koyun/TranslateFloat.h"
 #include "TypingEffectOverlay.h"
 #include "TypingFeedbackPreference.h"
 #include "ShuangpinKeymapWindow.h"
@@ -1657,6 +1658,44 @@ int wmain(int argc, wchar_t **argv) {
             }))
       throw std::runtime_error("Voice overlay unavailable");
     startup_stage = "voice_session";
+    // Koyun 翻译面板（设置、看懂外语）与 Server 同目录；文件缺失时返回 false。
+    const auto launch_koyun_translate = [](const wchar_t *argument) {
+      wchar_t module[MAX_PATH]{};
+      const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
+      if (length == 0 || length >= MAX_PATH)
+        return false;
+      const auto executable = std::filesystem::path(module).parent_path() / L"KoyunTranslate.exe";
+      // 前台权交给面板，否则 Windows 不让它把自己的窗口放到最前。
+      AllowSetForegroundWindow(ASFW_ANY);
+      std::wstring command_line = L"\"" + executable.wstring() + L"\" " + argument;
+      STARTUPINFOW startup{};
+      startup.cb = sizeof(startup);
+      PROCESS_INFORMATION process{};
+      if (!CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr, FALSE, 0,
+                          nullptr, executable.parent_path().c_str(), &startup, &process))
+        return false;
+      CloseHandle(process.hThread);
+      CloseHandle(process.hProcess);
+      return true;
+    };
+    // 打字翻译的浮窗。建不出来只是没有翻译，不影响输入法。
+    std::unique_ptr<koyun::TranslateFloat> translate_float;
+    try {
+      translate_float = std::make_unique<koyun::TranslateFloat>(koyun::TranslateFloat::Callbacks{
+          [&server]() -> std::optional<FocusLease> {
+            const auto view = server.mode_view();
+            return view ? std::optional<FocusLease>(view->lease) : std::nullopt;
+          },
+          [&server](const FocusLease &lease) { return server.focus_current(lease); },
+          [&server](const FocusLease &lease, std::wstring_view text, wchar_t revision) {
+            return server.send_voice_composition(lease, FanyImeWorkerReplyType::KoyunTranslation, text, revision);
+          },
+          [launch_koyun_translate] { (void)launch_koyun_translate(L"--settings"); },
+          [tsf_config_revision] { tsf_config_revision->mark_changed(); }});
+      tsf_config_revision->mark_changed();
+    } catch (...) {
+      notice("Translate float unavailable; continuing without it");
+    }
     auto voice = std::make_unique<VoiceInputSession>(
         voice_overlay,
         [&] {
@@ -1996,9 +2035,11 @@ int wmain(int argc, wchar_t **argv) {
     toolbar.set_font_size(config.floating_toolbar_font_size);
     toolbar.set_items(config.floating_toolbar_items);
     // 共享偏好里的切换输入方案、手写、语音按钮和 logo 开关不在启动配置里。第一份偏好快照要等偏好监视器发布，这里先按已经读到的偏好画，免得工具栏先以旧的按钮组出现、随即变宽。
-    if (const auto settings =
-            floating_toolbar_settings(prepared.at("value").at("preferences")))
+    if (auto settings =
+            floating_toolbar_settings(prepared.at("value").at("preferences"))) {
+      settings->translate = translate_float != nullptr;
       toolbar.set_settings(*settings);
+    }
     // 生产 Server 的位置记在状态目录的单独文件里（FloatingToolbarPosition.h），预览实例仍写在自己的配置文件里。
     const auto toolbar_position_path = config.state_root / floating_toolbar_position_file;
     if (production)
@@ -2041,26 +2082,6 @@ int wmain(int argc, wchar_t **argv) {
     });
     const ShellLaunchContext shell_context =
         server_shell_context(config.state_root, config_path, production);
-    // Koyun 翻译面板与 Server 同目录；文件缺失时返回 false，托盘行保持未处理。
-    const auto launch_koyun_translate = [](const wchar_t *argument) {
-      wchar_t module[MAX_PATH]{};
-      const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
-      if (length == 0 || length >= MAX_PATH)
-        return false;
-      const auto executable = std::filesystem::path(module).parent_path() / L"KoyunTranslate.exe";
-      // 前台权交给面板，否则 Windows 不让它把自己的窗口放到最前。
-      AllowSetForegroundWindow(ASFW_ANY);
-      std::wstring command_line = L"\"" + executable.wstring() + L"\" " + argument;
-      STARTUPINFOW startup{};
-      startup.cb = sizeof(startup);
-      PROCESS_INFORMATION process{};
-      if (!CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr, FALSE, 0,
-                          nullptr, executable.parent_path().c_str(), &startup, &process))
-        return false;
-      CloseHandle(process.hThread);
-      CloseHandle(process.hProcess);
-      return true;
-    };
     if (production)
       (void)launch_koyun_translate(L"--background");
     const auto launch_shell = [&](const ShellSurfaceRequest &request) {
@@ -2098,6 +2119,7 @@ int wmain(int argc, wchar_t **argv) {
     });
     // 与托盘的语音一行和语音快捷键的切换走同一个会话：没在录就开始，在录就结束。
     toolbar.set_voice_action([&] { (void)voice->toggle(); });
+    toolbar.set_translate_action([&] { if (translate_float) translate_float->toggle(); });
     TrayMenuCapabilities menu_capabilities;
     menu_capabilities.emoji_panel = true;
     // 手写模型只认汉字，不提供手写的版本（日文、越南文和藏文版）托盘菜单里没有手写，安装包里也没有手写模型。
@@ -2185,6 +2207,12 @@ int wmain(int argc, wchar_t **argv) {
               toolbar.hide();
             return true;
           }
+          if (command == TrayMenuCommand::ToggleKoyunTranslate) {
+            if (!translate_float)
+              return false;
+            translate_float->toggle();
+            return true;
+          }
           if (command == TrayMenuCommand::ToggleVoiceInput)
             return voice->toggle();
           if (command == TrayMenuCommand::OpenEmojiPanel)
@@ -2197,7 +2225,7 @@ int wmain(int argc, wchar_t **argv) {
             return open_web_page(toolbar_website_url);
           // Koyun 翻译面板：单实例，已在后台时由它自己呼出窗口。
           if (command == TrayMenuCommand::OpenPromotion)
-            return launch_koyun_translate(L"--open");
+            return launch_koyun_translate(L"--settings");
           // 繁体输出和工具栏的简繁按钮、Ctrl+Shift+F 走同一个工作线程，翻转存储的 traditional_chinese_output。
           if (command == TrayMenuCommand::ToggleTraditionalOutput)
             return character_set_clicks.submit(CharacterSetClick{{}, command_foreground});
@@ -2234,6 +2262,7 @@ int wmain(int argc, wchar_t **argv) {
     const auto tray_state = [&] {
           TrayMenuState state;
           state.floating_toolbar = toolbar_visible;
+          state.koyun_translate = translate_float && translate_float->enabled();
           if (const auto view = server.mode_view()) {
             state.chinese = view->chinese;
             state.fullwidth = view->fullwidth;
@@ -2459,6 +2488,10 @@ int wmain(int argc, wchar_t **argv) {
             return false;
           server.passthrough_key(key.client_id, key.focus_token, key.key_class);
           return true;
+        },
+        [&translate_float](koyun::DraftMessage draft) {
+          if (translate_float)
+            translate_float->receive(std::move(draft));
         });
     // The fifth pipe: TIP diagnostics. The TIP has always produced batches on
     // it; nothing ever listened, so enabling diagnostic logging produced
@@ -2746,8 +2779,11 @@ int wmain(int argc, wchar_t **argv) {
         notice(std::move(line));
       // The settings page may have published a new value since the last pass.
       toolbar_visible = toolbar_enabled->load(std::memory_order_acquire);
-      if (auto settings = toolbar_settings->take())
+      if (auto settings = toolbar_settings->take()) {
+        settings->translate = translate_float != nullptr;
         toolbar.set_settings(*settings);
+      }
+      toolbar.set_translate(translate_float && translate_float->enabled());
       if (mode_hud)
         mode_hud->set_show_logo(input_mode_hud_logo->load(std::memory_order_acquire));
       if (const bool dark = !surface_theme_is_light(
@@ -2792,6 +2828,7 @@ int wmain(int argc, wchar_t **argv) {
           std::lock_guard<std::mutex> lock(*tsf_config_mutex);
           pending = *tsf_config;
         }
+        pending.koyun_translate = translate_float && translate_float->enabled();
         if (server.send_tsf_config(pending) &&
             tsf_config_revision->is_current(current_tsf_config_revision))
           tsf_config_delivery.mark_sent(current_tsf_config_revision, current_tsf_tickets);
@@ -2832,6 +2869,9 @@ int wmain(int argc, wchar_t **argv) {
         if (view || !server.mode_active())
           feedback = hud_feedback.take(view ? std::optional<FocusLease>(view->lease) : std::nullopt,
                                        reinterpret_cast<uintptr_t>(foreground));
+        if (translate_float)
+          if (const auto on = translate_float->take_toggled())
+            feedback = InputStateHudText{*on ? L"翻译开" : L"翻译关", *on ? L"打字翻译已打开" : L"打字翻译已关闭", true};
         const bool language_switch = !feedback && decision.user_changed && view && view->chinese;
         if (language_switch) {
           std::lock_guard lock(*tray_preferences_mutex);
@@ -3005,6 +3045,8 @@ int wmain(int argc, wchar_t **argv) {
           popup->dismissed_at = now;
         }
       }
+      if (translate_float)
+        translate_float->tick();
       if (instance)
         instance->publish_mode_active(server.mode_active());
       if (MsgWaitForMultipleObjectsEx(0, nullptr, 50, QS_ALLINPUT,

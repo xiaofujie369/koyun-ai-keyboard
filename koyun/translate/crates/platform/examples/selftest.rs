@@ -18,12 +18,15 @@ fn main() {
 mod imp {
     use koyun_platform::*;
     use std::{process::{Child, Command}, thread::sleep, time::{Duration, Instant}};
-    use windows::core::{w, HSTRING, PCWSTR};
+    use windows::core::{w, GUID, HSTRING, PCWSTR};
     use windows::Win32::Foundation::*;
+    use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
     const EM_SETSEL_MSG: u32 = 0xB1;
+    const IME_CLSID: GUID = GUID::from_u128(0x83E8945E_9AC1_5783_A762_999755F96AC3);
+    const IME_PROFILE: GUID = GUID::from_u128(0x27FA6526_217F_5FA0_9589_6A4449031C6F);
 
     /// 一个只有编辑框的窗口，Enter 会插入换行，所以误发的 Enter 看得见。
     pub fn target(kind: &str) {
@@ -31,14 +34,27 @@ mod imp {
             match m {
                 WM_SETFOCUS => { if let Ok(e) = GetDlgItem(Some(h), 7) { let _ = SetFocus(Some(e)); } LRESULT(0) }
                 WM_DESTROY => { PostQuitMessage(0); LRESULT(0) }
+                // 深色聊天窗口：黑底白字。
+                WM_CTLCOLOREDIT if GetPropW(h, w!("dark")).0 as usize == 1 => {
+                    let dc = HDC(a.0 as *mut _);
+                    SetTextColor(dc, COLORREF(0xF0F0F0));
+                    SetBkColor(dc, COLORREF(0x202020));
+                    LRESULT(GetStockObject(BLACK_BRUSH).0 as isize)
+                }
                 _ => DefWindowProcW(h, m, a, b),
             }
         }
         unsafe {
+            if kind.starts_with("ime") {
+                use_koyun_ime();
+            }
             let class = w!("KoyunSelfTest");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class, ..Default::default() });
             let title = HSTRING::from(format!("KoyunSelfTest-{kind}"));
             let top = CreateWindowExW(WINDOW_EX_STYLE(0), class, &title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 500, 300, None, None, None, None).unwrap();
+            if kind.ends_with("dark") {
+                SetPropW(top, w!("dark"), Some(HANDLE(1 as *mut _))).unwrap();
+            }
             // ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN，或 ES_PASSWORD
             let style = WINDOW_STYLE(if kind == "password" { 0x20 } else { 0x4 | 0x40 | 0x1000 });
             let edit = CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), PCWSTR::null(), WS_CHILD | WS_VISIBLE | style, 0, 0, 480, 260, Some(top), Some(HMENU(7 as *mut _)), None, None).unwrap();
@@ -49,6 +65,51 @@ mod imp {
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
             }
+        }
+    }
+
+    /// 本线程改用装好的 Koyun 输入法（GUID 见 shared/contracts/msime_edition.h）。
+    unsafe fn use_koyun_ime() {
+        use windows::Win32::{System::Com::*, UI::TextServices::*};
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+        let m: ITfInputProcessorProfileMgr = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER).unwrap();
+        let r = m.ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, 0x0804, &IME_CLSID, &IME_PROFILE, HKL::default(), TF_IPPMF_FORSESSION | TF_IPPMF_ENABLEPROFILE | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE);
+        println!("启用输入法：{r:?}");
+    }
+
+    /// 真键盘事件：字母数字和标点按美式键盘，`{ENTER}` 这样的写特殊键，`+{ENTER}` 是 Shift+Enter。
+    fn type_keys(text: &str) {
+        let mut rest = text;
+        while !rest.is_empty() {
+            let shift = rest.starts_with("+{");
+            if shift {
+                rest = &rest[1..];
+            }
+            let (key, n) = if let Some(end) = rest.strip_prefix('{').and_then(|r| r.find('}')) {
+                (match &rest[1..=end] { "ENTER" => VK_RETURN, "SPACE" => VK_SPACE, "ESC" => VK_ESCAPE, "BACK" => VK_BACK, "LEFT" => VK_LEFT, k => panic!("未知按键 {k}") }, end + 2)
+            } else {
+                let c = rest.chars().next().unwrap();
+                (match c { ' ' => VK_SPACE, ',' => VK_OEM_COMMA, '.' => VK_OEM_PERIOD, c => VIRTUAL_KEY(c.to_ascii_uppercase() as u16) }, c.len_utf8())
+            };
+            if shift { press(VK_SHIFT, false); }
+            tap(key);
+            if shift { press(VK_SHIFT, true); }
+            rest = &rest[n..];
+            sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// 译文浮窗：看得见就打印 `左 上 右 下 中心亮度`。
+    fn float() {
+        unsafe {
+            let Ok(h) = FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()) else { return println!("没有浮窗") };
+            let mut r = RECT::default();
+            if !IsWindowVisible(h).as_bool() || GetWindowRect(h, &mut r).is_err() { return println!("隐藏"); }
+            let dc = GetDC(None);
+            // 左边留白处，没有字。
+            let p = GetPixel(dc, r.left + 6, (r.top + r.bottom) / 2).0;
+            ReleaseDC(None, dc);
+            println!("{} {} {} {} {}", r.left, r.top, r.right, r.bottom, p & 0xFF);
         }
     }
 
@@ -98,9 +159,19 @@ mod imp {
             }
             return;
         }
-        let top = unsafe { FindWindowW(None, w!("KoyunSelfTest-edit")) }.expect("没有目标窗口");
+        if let Some(k) = what.strip_prefix("key-set ") {
+            let (origin, key) = k.split_once(' ').unwrap();
+            return cred::set("e2e", origin, key).unwrap();
+        }
+        if what == "float" {
+            return float();
+        }
+        let find = |t| unsafe { FindWindowW(None, t) }.ok();
+        let top = find(w!("KoyunSelfTest-ime")).or_else(|| find(w!("KoyunSelfTest-ime-dark"))).or_else(|| find(w!("KoyunSelfTest-edit"))).expect("没有目标窗口");
         let win = std::mem::ManuallyDrop::new(Win { child: Command::new("cmd").args(["/c", "exit"]).spawn().unwrap(), top, edit: unsafe { GetDlgItem(Some(top), 7) }.unwrap() });
         match what {
+            _ if what.starts_with("type ") => { focus(win.top); type_keys(&what[5..]) }
+            "focus" => focus(win.top),
             "read" => println!("{}", win.text().replace("\r\n", "\n")),
             "focused" => println!("{}", unsafe { GetForegroundWindow() } == win.top),
             "hotkey-input" | "hotkey-reverse" => {

@@ -836,8 +836,14 @@ void CMetasequoiaIME::_AssembleVoiceCompositionFrame(const FanyImeNamedpipeDataT
 
     const UINT windowMessage = buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitVoiceComposition
                                    ? WM_CommitVoiceComposition
+                               : buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslation
+                                   ? WM_KoyunTranslation
                                    : WM_UpdateVoiceComposition;
-    const std::wstring snapshot = std::move(_voiceCompositionAssemble);
+    std::wstring snapshot = std::move(_voiceCompositionAssemble);
+    if (windowMessage == WM_KoyunTranslation)
+    {
+        snapshot.insert(snapshot.begin(), frame.generation);
+    }
     _ResetVoiceCompositionAssemble();
     if (_workerCommitReady.load(std::memory_order_acquire))
     {
@@ -2150,6 +2156,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::SecondThirdCandidateChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockAsciiPunctuationChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslateModeChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
              buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DedicatedEnglishChanged))
         {
@@ -2259,6 +2266,7 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::InputModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CapsLockAsciiPunctuationChanged ||
+             buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslateModeChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::TsfDiagnosticLogChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::DedicatedEnglishChanged ||
                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::PunctuationLockChanged ||
@@ -2295,6 +2303,8 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
             {
                 pIME->_acknowledgedWorkerFocusToken.store(focusToken, std::memory_order_release);
                 pIME->_workerCommitReady.store(true, std::memory_order_release);
+                // 回到有草稿的窗口：换了焦点令牌，让 Server 重新把浮窗显示出来。
+                PostMessage(pIME->_msgWndHandle, WM_KoyunResendDraft, 0, 0);
             }
         }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitCurCandidate)
@@ -2318,7 +2328,12 @@ void CMetasequoiaIME::IpcWorkerThread(CMetasequoiaIME *pIME)
                 pIME->_PostServerInsertText(buf.data);
             }
         }
+        else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslateModeChanged)
+        {
+            Global::KoyunTranslateMode.store(buf.data[0] == L'1', std::memory_order_relaxed);
+        }
         else if (buf.msg_type == Global::DataToTsfWorkerThreadMsgType::UpdateVoiceComposition ||
+                 buf.msg_type == Global::DataToTsfWorkerThreadMsgType::KoyunTranslation ||
                  buf.msg_type == Global::DataToTsfWorkerThreadMsgType::CommitVoiceComposition)
         {
             pIME->_AssembleVoiceCompositionFrame(buf);
@@ -3276,6 +3291,12 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         break;
     case WM_UpdateVoiceComposition:
         pIME->_DispatchServerText(wParam, FUNCTION_UPDATE_VOICE_COMPOSITION);
+        break;
+    case WM_KoyunTranslation:
+        pIME->_DispatchServerText(wParam, FUNCTION_KOYUN_TRANSLATION);
+        break;
+    case WM_KoyunResendDraft:
+        pIME->_ResendDraft();
         break;
     case WM_CommitVoiceComposition:
         pIME->_DispatchServerText(wParam, FUNCTION_COMMIT_VOICE_COMPOSITION);

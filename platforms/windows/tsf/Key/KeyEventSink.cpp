@@ -1268,7 +1268,38 @@ __inline UINT VKeyFromVKPacketAndWchar(UINT vk, WCHAR wch)
 //
 //----------------------------------------------------------------------------
 
-BOOL CMetasequoiaIME::_IsKeyEaten(         //
+// 翻译状态下，没在组字时本来要放给应用的键归草稿；其余的分类不变。
+BOOL CMetasequoiaIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut,
+                                  _Out_writes_(1) WCHAR *pwch, _Out_opt_ _KEYSTROKE_STATE *pKeyState,
+                                  _In_opt_ const WCHAR *translatedWch, bool freshCompositionState)
+{
+    const BOOL eaten =
+        _IsKeyEatenCore(pContext, codeIn, pCodeOut, pwch, pKeyState, translatedWch, freshCompositionState);
+    if (eaten || pwch == nullptr || pKeyState == nullptr || !_DraftCapturing() || _IsKeyboardDisabled())
+    {
+        return eaten;
+    }
+    if (!freshCompositionState &&
+        (_IsComposing() || _candidateMode != CANDIDATE_NONE ||
+         (_pCompositionProcessorEngine && _pCompositionProcessorEngine->GetVirtualKeyLength() > 0)))
+    {
+        return eaten;
+    }
+    const WCHAR wch = translatedWch ? *translatedWch : ConvertVKey(codeIn);
+    const UINT code = VKeyFromVKPacketAndWchar(codeIn, wch);
+    const bool windowsKey = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+    const bool chinese =
+        _pCompositionProcessorEngine && _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
+    if (!_ClaimDraftKey(code, wch, Global::CharacterModifiers(CaptureIpcModifiers(), wch, code), windowsKey, chinese,
+                        !_DraftHere(), pKeyState, pwch))
+    {
+        return eaten;
+    }
+    *pCodeOut = code;
+    return TRUE;
+}
+
+BOOL CMetasequoiaIME::_IsKeyEatenCore(     //
     _In_ ITfContext *pContext,             //
     UINT codeIn,                           //
     _Out_ UINT *pCodeOut,                  //
@@ -2095,6 +2126,56 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
                                                _Out_ WCHAR *classifiedWch, _Out_ UINT *classifiedCode,
                                                _Out_ _KEYSTROKE_STATE *keyState, _In_opt_ const DeferredKeyDown *replayedKey)
 {
+    const bool owned = _ClassifyDeferredKeyDownCore(pContext, wParam, lParam, translatedWch, modifiersDown,
+                                                    classifiedWch, classifiedCode, keyState, replayedKey);
+    if (classifiedWch == nullptr || classifiedCode == nullptr || keyState == nullptr ||
+        _pCompositionProcessorEngine == nullptr || (owned && keyState->Function != FUNCTION_NONE) ||
+        !_DraftCapturing() || _IsKeyboardDisabled())
+    {
+        return owned;
+    }
+    // 前面的键还没有结果，这个键轮到时会重新分类。
+    if (owned && !replayedKey &&
+        (_deferredKeyClassificationPending || _HasPendingApplicationKeyReplay() || _preferenceBarrier.active() ||
+         _preferenceNotificationPending.load(std::memory_order_acquire)))
+    {
+        return true;
+    }
+    const bool useProjection = replayedKey == nullptr && _deferredKeyProjectionValid;
+    const bool composing = useProjection ? _DeferredProjectionHasComposition()
+                                         : (_IsComposing() || _candidateMode != CANDIDATE_NONE ||
+                                            _pCompositionProcessorEngine->GetVirtualKeyLength() > 0);
+    if (composing)
+    {
+        return owned;
+    }
+    const bool chinese = useProjection ? _deferredProjectedImeOpen
+                                       : _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
+    const bool windowsKey = replayedKey ? replayedKey->windowsKeyDown
+                                        : (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 ||
+                                              (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+    const UINT modifiers = Global::CharacterModifiers(modifiersDown ? *modifiersDown : CaptureIpcModifiers(),
+                                                      *classifiedWch, *classifiedCode);
+    // 排在前面的键多半正要往草稿里加字，这时按草稿非空算：打完字马上按的 Enter 绝不能漏给应用，那会把消息发出去。
+    const bool empty =
+        !_DraftHere() && (replayedKey != nullptr || (_deferredKeyDowns.empty() && !_hasDeferredKeyInFlight));
+    if (empty && replayedKey && *classifiedCode == VK_RETURN && _draftReturnHeld && IsAutoRepeat(lParam))
+    {
+        // 按住回车时排进来的重复键：译文已经填好，再放给应用就把消息发出去了。
+        keyState->Category = CATEGORY_COMPOSING;
+        keyState->Function = FUNCTION_KOYUN_DRAFT;
+        return true;
+    }
+    return _ClaimDraftKey(*classifiedCode, *classifiedWch, modifiers, windowsKey, chinese, empty, keyState,
+                          classifiedWch) ||
+           owned;
+}
+
+bool CMetasequoiaIME::_ClassifyDeferredKeyDownCore(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
+                                               _In_opt_ const WCHAR *translatedWch, _In_opt_ const UINT *modifiersDown,
+                                               _Out_ WCHAR *classifiedWch, _Out_ UINT *classifiedCode,
+                                               _Out_ _KEYSTROKE_STATE *keyState, _In_opt_ const DeferredKeyDown *replayedKey)
+{
     if (pContext == nullptr || classifiedWch == nullptr || classifiedCode == nullptr || keyState == nullptr ||
         _pCompositionProcessorEngine == nullptr || _pThreadMgr == nullptr)
     {
@@ -2808,6 +2889,11 @@ STDAPI CMetasequoiaIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARA
     if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         *pIsEaten = FALSE;
+        return S_OK;
+    }
+    if (_EatHeldDraftReturn(wParam, IsAutoRepeat(lParam)))
+    {
+        *pIsEaten = TRUE;
         return S_OK;
     }
     // Ahead of the backspace-hold, Shift and hotkey returns below, each of which would otherwise hide a real press.
@@ -3636,6 +3722,11 @@ STDAPI CMetasequoiaIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lP
         *pIsEaten = FALSE;
         return S_OK;
     }
+    if (wParam == VK_RETURN && _draftReturnHeld && IsAutoRepeat(lParam))
+    {
+        *pIsEaten = TRUE;
+        return S_OK;
+    }
     // Usually a repeat of the OnTestKeyDown probe and dropped as one; it counts only for a host that calls OnKeyDown without testing first.
     _NoteKeyPressStatistics(wParam, lParam);
     PerfTimer onKeyDownTimer;
@@ -3906,7 +3997,8 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
     Global::firefox_like_cnt = 0;
 
     /* Send key event to server process */
-    if (*pIsEaten && !isNoOpForwardDelete)
+    // 草稿的键只在这里处理，Server 的会话不知道它们。
+    if (*pIsEaten && !isNoOpForwardDelete && KeystrokeState.Function != FUNCTION_KOYUN_DRAFT)
     {
         // 检查是否应该跳过发送此键到服务器，由于长度限制。
         // 当达到限制时，我们只阻止字符输入键（FUNCTION_INPUT）。
@@ -4157,6 +4249,13 @@ STDAPI CMetasequoiaIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM 
         return S_OK;
     }
 
+    if (wParam == VK_RETURN && _draftReturnHeld)
+    {
+        // 按下已经给了草稿，松开也不给应用：有的网页在松开回车时发送。
+        *pIsEaten = TRUE;
+        return S_OK;
+    }
+
     Global::UpdateModifiers(wParam, lParam);
 
     if (IsShiftVk(LOWORD(wParam)))
@@ -4237,6 +4336,12 @@ STDAPI CMetasequoiaIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lPar
     if (IsSelfGeneratedSendInputExtraInfo(static_cast<ULONG_PTR>(GetMessageExtraInfo())))
     {
         *pIsEaten = FALSE;
+        return S_OK;
+    }
+    if (wParam == VK_RETURN && _draftReturnHeld)
+    {
+        _draftReturnHeld = false;
+        *pIsEaten = TRUE;
         return S_OK;
     }
     Global::UpdateModifiers(wParam, lParam);

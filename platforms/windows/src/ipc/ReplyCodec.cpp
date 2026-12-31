@@ -261,7 +261,7 @@ void apply_punctuation_marks(TsfLocalConfig &config, std::string_view quote_styl
 
 std::vector<std::vector<uint8_t>> tsf_config_frames(const TsfLocalConfig &config, bool ordered_preferences) {
   std::vector<std::vector<uint8_t>> frames;
-  frames.reserve(15);
+  frames.reserve(16);
   // The paging frame carries the preedit style after a '|', which is how the
   // TIP receives it - there is no separate message type for it.
   std::wstring paging = config.paging_comma_period ? L"1" : L"0";
@@ -331,6 +331,8 @@ std::vector<std::vector<uint8_t>> tsf_config_frames(const TsfLocalConfig &config
   // 追加在最后；旧 TIP 丢掉这个帧，保持关闭。
   frames.push_back(worker_flag_frame(FanyImeWorkerReplyType::CapsLockAsciiPunctuationChanged,
                                      config.caps_lock_ascii_punctuation));
+  // 追加在最后；水杉原版 TIP 丢掉这个帧。
+  frames.push_back(worker_flag_frame(FanyImeWorkerReplyType::KoyunTranslateModeChanged, config.koyun_translate));
   return frames;
 }
 
@@ -339,6 +341,7 @@ voice_composition_bytes(uint32_t message, std::wstring_view text,
                          wchar_t generation) {
   if (message != FanyImeWorkerReplyType::UpdateVoiceComposition &&
       message != FanyImeWorkerReplyType::CommitVoiceComposition &&
+      message != FanyImeWorkerReplyType::KoyunTranslation &&
       message != FanyImeWorkerReplyType::CancelVoiceComposition)
     return std::nullopt;
   if (!generation || text.find(L'\0') != std::wstring_view::npos)

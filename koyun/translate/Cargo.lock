@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "regex",
@@ -2118,8 +2118,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "koyun-ime"
+version = "0.2.0"
+dependencies = [
+ "koyun-core",
+ "koyun-platform",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "koyun-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -2128,7 +2139,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-speech"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
  "msime-client-providers",
@@ -2136,7 +2147,7 @@ dependencies = [
 
 [[package]]
 name = "koyun-translate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "koyun-core",

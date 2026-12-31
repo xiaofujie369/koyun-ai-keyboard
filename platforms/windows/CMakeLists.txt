@@ -387,6 +387,15 @@ else()
 endif()
 add_test(NAME windows-edit-policy COMMAND windows-edit-policy)
 set_tests_properties(windows-edit-policy PROPERTIES TIMEOUT 10)
+# Koyun 译文草稿：两边共用的消息格式、按键规则和浮窗摆放。
+add_executable(windows-koyun-draft tests/koyun/draft.cpp)
+if(MSVC)
+  target_compile_options(windows-koyun-draft PRIVATE /W4 /WX /utf-8)
+else()
+  target_compile_options(windows-koyun-draft PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME windows-koyun-draft COMMAND windows-koyun-draft)
+set_tests_properties(windows-koyun-draft PROPERTIES TIMEOUT 10)
 # Server 让哪些键出声、按哪一类：输入法接手的键，从不是快捷键组合或单独的修饰键。还有交给生命周期核心的按键值、字段属性和上屏特效（LifecyclePolicy.h）。
 add_executable(windows-key-sound-policy tests/input/key_sound_policy.cpp)
 target_include_directories(windows-key-sound-policy PRIVATE src/input common
@@ -2391,7 +2400,7 @@ if(WIN32)
   # 候选窗、悬浮状态栏和托盘卡片共用的 UI Automation 提供者（读屏）；UiaReturnRawElementProvider 等在 uiautomationcore，BSTR 与 SAFEARRAY 在 oleaut32。
   target_sources(msime-windows-server PRIVATE src/candidate/AccessibleWindow.cpp)
   target_link_libraries(msime-windows-server PUBLIC uiautomationcore oleaut32)
-  target_sources(msime-windows-server PRIVATE src/candidate/FloatingToolbarWindow.cpp src/candidate/InputModeHudWindow.cpp src/candidate/ShuangpinKeymapWindow.cpp src/candidate/TypingEffectOverlay.cpp src/system/ShellLauncher.cpp src/system/DiagnosticLog.cpp src/system/SystemAccent.cpp src/system/UpdateNotifier.cpp src/system/DictionarySyncWorker.cpp src/system/ProcessPriority.cpp
+  target_sources(msime-windows-server PRIVATE src/koyun/TranslateFloat.cpp src/candidate/FloatingToolbarWindow.cpp src/candidate/InputModeHudWindow.cpp src/candidate/ShuangpinKeymapWindow.cpp src/candidate/TypingEffectOverlay.cpp src/system/ShellLauncher.cpp src/system/DiagnosticLog.cpp src/system/SystemAccent.cpp src/system/UpdateNotifier.cpp src/system/DictionarySyncWorker.cpp src/system/ProcessPriority.cpp
                  src/voice/WaveOverlay.cpp src/voice/WaveOverlayUtils.cpp src/voice/VoiceInputSession.cpp
                  src/voice/DoubaoAsrClient.cpp src/voice/CuePlayer.cpp src/voice/SystemAudioMuter.cpp
                  src/voice/SystemAsrStream.cpp src/voice/SystemSpeech.cpp

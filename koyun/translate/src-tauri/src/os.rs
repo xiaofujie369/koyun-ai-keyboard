@@ -5,6 +5,15 @@ use koyun_platform::{InsertError, Outcome, Target};
 mod imp {
     use super::*;
     pub use koyun_platform::{capture, foreground_is_ours, caret_or_window_rect as anchor, clipboard::{copy_text, read_text}, cred::{delete as key_delete, get as key_get, set as key_set}, insert, read_selection};
+    /// 切换输入法里的打字翻译（platforms/windows/src/koyun/TranslateFloat.cpp 的 kToggle）。光标处用的不是 Koyun 输入法时返回 false。
+    pub fn toggle_ime() -> bool {
+        use windows::{core::{w, PCWSTR}, Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::*}};
+        unsafe {
+            let Ok(h) = FindWindowW(w!("KoyunTranslateFloat"), PCWSTR::null()) else { return false };
+            let mut answer = 0usize;
+            SendMessageTimeoutW(h, WM_APP + 1, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 800, Some(&mut answer)).0 != 0 && answer != 0
+        }
+    }
     pub fn message(text: &str) {
         use windows::{core::{w, HSTRING}, Win32::UI::WindowsAndMessaging::*};
         unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Koyun 翻译"), MB_OK | MB_ICONINFORMATION) };
@@ -17,6 +26,7 @@ mod imp {
     use super::*;
     const NO: &str = "只支持 Windows";
     pub fn capture() -> Option<Target> { None }
+    pub fn toggle_ime() -> bool { false }
     pub fn foreground_is_ours() -> bool { false }
     pub fn anchor(_: &Target) -> Option<(i32, i32, i32, i32)> { None }
     pub fn copy_text(_: &str) -> Result<(), String> { Err(NO.into()) }

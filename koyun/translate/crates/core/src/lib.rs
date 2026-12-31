@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod protect;
 pub mod provider;
+pub mod run;
 pub mod settings;
 pub mod store;
 pub mod translate;

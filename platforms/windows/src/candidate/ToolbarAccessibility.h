@@ -20,6 +20,8 @@ inline const char *toolbar_accessible_automation_id(int button) {
     return "MetasequoiaFloatingToolbarInputMode";
   case kToolbarInputScheme:
     return "MetasequoiaFloatingToolbarInputScheme";
+  case kToolbarKoyunTranslate:
+    return "KoyunFloatingToolbarTranslate";
   case kToolbarPunctuation:
     return "MetasequoiaFloatingToolbarPunctuation";
   case kToolbarFullwidth:

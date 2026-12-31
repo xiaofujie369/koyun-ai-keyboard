@@ -351,7 +351,11 @@ constexpr std::uint32_t PreferenceTransition = 37;
 constexpr std::uint32_t PreserveEnglishPunctuationChanged = 38;
 // 大写锁定时使用英文标点（偏好 `caps_lock_ascii_punctuation`，#11789）。载荷 "0"/"1"；打开且大写锁定开启时，中文模式空闲态标点按英文标点输出，标点锁为始终中文标点时不受影响。旧版 TIP 丢弃这个帧，保持关闭。
 constexpr std::uint32_t CapsLockAsciiPunctuationChanged = 39;
-constexpr std::uint32_t MaxKnown = CapsLockAsciiPunctuationChanged;
+// Koyun：译文，按 voice_composition_pipe.h 分帧，帧里的 generation 是草稿版本号（platforms/windows/common/KoyunDraft.h）。
+constexpr std::uint32_t KoyunTranslation = 40;
+// Koyun：翻译开关，载荷 "0"/"1"。
+constexpr std::uint32_t KoyunTranslateModeChanged = 41;
+constexpr std::uint32_t MaxKnown = KoyunTranslateModeChanged;
 // Source compatibility for the Server's historical spellings.
 constexpr std::uint32_t SwitchToEn = SwitchToEnglish;
 constexpr std::uint32_t SwitchToCn = SwitchToChinese;

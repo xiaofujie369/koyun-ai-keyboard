@@ -91,7 +91,10 @@ enum KEYSTROKE_FUNCTION
     FUNCTION_HOST_ONLINE_CANDIDATES,
     FUNCTION_HOST_CANDIDATE_NAVIGATION,
     // 上屏后联想显示着时的数字键和空格（HostPrediction.h 的 PredictionKey）：Server 在它的会话里选中那一行，TIP 读回复，把文字插在光标处。
-    FUNCTION_PREDICTION_SELECT
+    FUNCTION_PREDICTION_SELECT,
+    // 翻译状态下归草稿的键，以及 Server 送回来的译文（KoyunDraft.h）。
+    FUNCTION_KOYUN_DRAFT,
+    FUNCTION_KOYUN_TRANSLATION
 };
 
 static_assert(FUNCTION_MOVE_UP == 16 && FUNCTION_MOVE_PAGE_BOTTOM == 21,

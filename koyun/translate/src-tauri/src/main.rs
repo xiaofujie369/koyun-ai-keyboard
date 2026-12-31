@@ -36,7 +36,9 @@ fn main() {
     tauri::Builder::default()
         // 必须最先注册：第二个实例只负责叫醒第一个。
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if !args.iter().any(|a| a == "--background") {
+            if args.iter().any(|a| a == "--settings") {
+                panel::open_settings(app);
+            } else if !args.iter().any(|a| a == "--background") {
                 panel::open_input(app, false);
             }
         }))
@@ -97,7 +99,7 @@ fn main() {
                 .build(app)?;
             panel::register_hotkeys(h);
             if !background {
-                if first_run { panel::open_settings(h) } else { panel::open_input(h, false) }
+                if first_run || std::env::args().any(|a| a == "--settings") { panel::open_settings(h) } else { panel::open_input(h, false) }
             }
             Ok(())
         })

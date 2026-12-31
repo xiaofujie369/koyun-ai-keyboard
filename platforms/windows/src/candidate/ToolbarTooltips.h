@@ -65,6 +65,8 @@ inline std::wstring toolbar_tooltip(int button, std::optional<bool> state,
   }
   case kToolbarInputScheme:
     return L"切换输入方案";
+  case kToolbarKoyunTranslate:
+    return state && *state ? L"关闭打字翻译" : L"打开打字翻译";
   case kToolbarPunctuation:
     if (!state)
       return L"中英文标点";

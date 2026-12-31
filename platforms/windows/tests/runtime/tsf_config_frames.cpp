@@ -45,7 +45,7 @@ int main() {
     auto frames = tsf_config_frames(config);
     // Every setting the TIP consumes gets a frame; it kept compiled defaults
     // because the Server encoded none of them.
-    require(frames.size() == 15);
+    require(frames.size() == 16);
     config.preference_revision = 42;
     const auto ordered = tsf_config_frames(config, true);
     require(ordered.size() == frames.size());
@@ -73,7 +73,8 @@ int main() {
         FanyImeWorkerReplyType::PunctuationMarksChanged,
         FanyImeWorkerReplyType::WubiCandidateSelectionChanged,
         FanyImeWorkerReplyType::PreserveEnglishPunctuationChanged,
-        FanyImeWorkerReplyType::CapsLockAsciiPunctuationChanged};
+        FanyImeWorkerReplyType::CapsLockAsciiPunctuationChanged,
+        FanyImeWorkerReplyType::KoyunTranslateModeChanged};
     for (size_t i = 0; i < frames.size(); ++i)
       require(frame_type(frames[i]) == expected[i]);
 
@@ -248,6 +249,13 @@ int main() {
     }
     static_assert(FanyImeWorkerReplyType::CapsLockAsciiPunctuationChanged <=
             FanyImeWorkerReplyType::MaxKnown);
+
+    require(frame_text(tsf_config_frames(TsfLocalConfig{})[15]) == L"0");
+    {
+      TsfLocalConfig translating;
+      translating.koyun_translate = true;
+      require(frame_text(tsf_config_frames(translating)[15]) == L"1");
+    }
 
     // Caps Lock travels on its own frame rather than in the configuration set:
     // the Server owns the indicator because the TIP only sampled GetKeyState at

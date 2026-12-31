@@ -69,6 +69,8 @@ const DWORD WM_ApplyCapsLockEdge = WM_USER + 33;
 const DWORD WM_ApplyUiLessCandidates = WM_USER + 34;
 const DWORD WM_HostOnlineCandidates = WM_USER + 35;
 const DWORD WM_ApplyPreferenceTransition = WM_USER + 36;
+const DWORD WM_KoyunTranslation = WM_USER + 60;
+const DWORD WM_KoyunResendDraft = WM_USER + 61;
 constexpr ULONG_PTR SMART_PUNCTUATION_SENDINPUT_EXTRA_INFO = 0x4D535050u;
 // Marker for caret movement synthesized by paired punctuation. Key sinks and
 // the bare-Shift hook must pass these events through to the host.
@@ -259,6 +261,28 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleEscape(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleToogleIMEMode(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
+
+    // 译文草稿（Koyun/DraftInput.cpp）。翻译打开时，本来要写进应用的文字都经 _DivertToDraft 攒进草稿，由 Server 的浮窗显示和翻译。
+    bool _DraftHere() const;
+    bool _DraftCapturing() const;
+    WCHAR _DraftLastChar() const;
+    HRESULT _EmptyCompositionText(TfEditCookie ec);
+    bool _DivertToDraft(TfEditCookie ec, _In_ ITfContext *pContext, const WCHAR *text, size_t length);
+    bool _ClaimDraftKey(UINT code, WCHAR wch, UINT modifiers, bool windowsKey, bool chinese, bool empty,
+                        _Out_ _KEYSTROKE_STATE *state, _Inout_ WCHAR *claimedWch);
+    // 填进译文的那一下回车还按着时，重复的回车不能到应用里，否则就把消息发出去了。
+    bool _EatHeldDraftReturn(WPARAM key, bool repeat)
+    {
+        if (key == VK_RETURN && !repeat)
+            _draftReturnHeld = false;
+        return key == VK_RETURN && _draftReturnHeld;
+    }
+    HRESULT _HandleDraftKey(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch);
+    HRESULT _HandleKoyunTranslation(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
+    HRESULT _FinishDraft(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
+    void _NoteDraftPoint(TfEditCookie ec, _In_ ITfContext *pContext);
+    void _SendDraft(uint32_t flags, const std::wstring &tail = {});
+    void _ResendDraft();
     // 上屏后联想（msime_client.h 的 View.prediction）。联想由 TIP 自己的宿主会话判断有没有：每次编辑会话结束时 _RefreshPrediction 读宿主会话，有新的一代就在光标处给 Server 发 ShowCandidateWnd，候选窗画的是 Server 会话自己的那一份联想；点选、数字键和空格都由 Server 在它的会话里选中，文字送回来后 _CommitPredictionCandidate 把它插在光标处。联想没有 TSF 组字，也不建候选 UI 元素，所以 _candidateMode 一直是 CANDIDATE_NONE；数字和空格由 PredictionKey 单独认领，回车、标点照常交给应用。
     void _RefreshPrediction(TfEditCookie ec, _In_ ITfContext *pContext);
     // 关掉联想：给 Server 发 HideCandidateWnd（Server 据此清掉它会话里的联想），宿主会话里的联想也清掉。没有显示联想时什么也不做。
@@ -585,6 +609,10 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
                                   _In_opt_ const WCHAR *translatedWch, _In_opt_ const UINT *modifiersDown,
                                   _Out_ WCHAR *classifiedWch, _Out_ UINT *classifiedCode,
                                   _Out_ _KEYSTROKE_STATE *keyState, _In_opt_ const DeferredKeyDown *replayedKey = nullptr);
+    bool _ClassifyDeferredKeyDownCore(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam,
+                                      _In_opt_ const WCHAR *translatedWch, _In_opt_ const UINT *modifiersDown,
+                                      _Out_ WCHAR *classifiedWch, _Out_ UINT *classifiedCode,
+                                      _Out_ _KEYSTROKE_STATE *keyState, _In_opt_ const DeferredKeyDown *replayedKey);
     bool _QueueDeferredKeyDown(_In_ ITfContext *pContext, WPARAM wParam, LPARAM lParam, WCHAR translatedWch,
                                UINT modifiersDown, const _KEYSTROKE_STATE &keyState,
                                const msime::panel_key::Owner *groupedOwner = nullptr);
@@ -719,6 +747,9 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     BOOL _IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut, _Out_writes_(1) WCHAR *pwch,
                      _Out_opt_ _KEYSTROKE_STATE *pKeyState, _In_opt_ const WCHAR *translatedWch = nullptr,
                      bool freshCompositionState = false);
+    BOOL _IsKeyEatenCore(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut, _Out_writes_(1) WCHAR *pwch,
+                         _Out_opt_ _KEYSTROKE_STATE *pKeyState, _In_opt_ const WCHAR *translatedWch,
+                         bool freshCompositionState);
 
     BOOL _IsRangeCovered(TfEditCookie ec, _In_ ITfRange *pRangeTest, _In_ ITfRange *pRangeCover);
     VOID _DeleteCandidateList(BOOL fForce, _In_opt_ ITfContext *pContext);
@@ -782,6 +813,12 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     std::size_t _predictionRows = 0;
     ITfContext *_pPredictionContext = nullptr;
     ITfRange *_pPredictionAnchor = nullptr;
+    std::wstring _draftText;
+    HWND _draftWindow = nullptr;
+    POINT _draftPoint = {};
+    uint16_t _draftRevision = 0;
+    bool _draftBypass = false;
+    bool _draftReturnHeld = false;
     void _ForgetPrediction();
 
     // Last smart-punctuation commit, used to detect a backspace rejection.

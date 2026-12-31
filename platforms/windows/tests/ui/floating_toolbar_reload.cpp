@@ -37,6 +37,11 @@ int main() {
   const auto full = floating_toolbar_settings(everything);
   assert(full && full->handwriting && full->voice && full->show_logo);
   assert((floating_toolbar_slots(*full) == std::vector<int>{0, 11, 2, 1, 3, 4, 7, 5, 8, 6}));
+  // Koyun 的「译」紧跟在中/英后面。
+  auto translating = *full;
+  translating.translate = true;
+  assert((floating_toolbar_slots(translating) == std::vector<int>{0, 12, 11, 2, 1, 3, 4, 7, 5, 8, 6}));
+  assert(!(translating == *full));
   // 不提供手写的版本不画手写按钮，偏好里的开关也不算。
   assert((floating_toolbar_slots(*full, false) == std::vector<int>{0, 11, 2, 1, 3, 4, 5, 8, 6}));
   // 图片工具栏按共享键序请求按钮：全角在标点之前，没有图片键的切换输入方案、手写和语音不请求。

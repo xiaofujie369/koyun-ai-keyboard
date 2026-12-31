@@ -39,6 +39,8 @@ enum ToolbarButton {
   kToolbarHide = 10,
   // 切换输入方案，点开列出这个版本提供的方案。
   kToolbarInputScheme = 11,
+  // Koyun：打字翻译成外语再填进应用。
+  kToolbarKoyunTranslate = 12,
 };
 // The icon for one button. `state` is that button's two-way mode - Chinese,
 // full width, Chinese punctuation, traditional output - and is absent when the
@@ -132,6 +134,8 @@ inline ToolbarIcon toolbar_icon(int button, std::optional<bool> state,
   // BulletedList，对应 macOS 的 list.bullet。
   case kToolbarInputScheme:
     return {0xE8FD, L"方"};
+  case kToolbarKoyunTranslate:
+    return {0, L"译"};
   case kToolbarHide:
     return {0, L"×"};
   default:

@@ -274,7 +274,7 @@ Type: filesandordirs; Name: "{autopf}\{#MyEditionInstallDir}\server\plugin-packs
 Name: "{group}\{#MyAppName}"; \
     Filename: "{autopf}\{#MyEditionInstallDir}\server\{#MySettingsExeName}"; \
     WorkingDir: "{autopf}\{#MyEditionInstallDir}\server"
-Name: "{group}\Koyun 翻译输入"; Filename: "{autopf}\{#MyEditionInstallDir}\server\KoyunTranslate.exe"; Parameters: "--open"
+Name: "{group}\Koyun 翻译设置"; Filename: "{autopf}\{#MyEditionInstallDir}\server\KoyunTranslate.exe"; Parameters: "--settings"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]

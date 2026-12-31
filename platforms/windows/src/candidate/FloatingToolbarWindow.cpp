@@ -204,6 +204,8 @@ std::wstring FloatingToolbarWindow::tooltip_text(size_t index) {
 std::wstring FloatingToolbarWindow::button_name(int button,
                                                 const std::optional<ModePresentation> &value) const {
   std::optional<bool> state;
+  if (button == kToolbarKoyunTranslate)
+    state = translate_;
   if (value && button <= kToolbarCharacterSet) {
     switch (button) {
     case kToolbarLanguage:
@@ -285,6 +287,8 @@ void FloatingToolbarWindow::run(size_t position, const ModePresentation &value, 
     handwriting_action_();
   else if (slot == kToolbarVoice && voice_action_)
     voice_action_();
+  else if (slot == kToolbarKoyunTranslate && translate_action_)
+    translate_action_();
   else if (slot == kToolbarInputScheme && input_scheme_action_)
     input_scheme_action_(menu_anchor(position, x));
   else if (slot == 10 && hide_action_)
@@ -544,7 +548,7 @@ void FloatingToolbarWindow::paint() {
         source->chinese_punctuation,
         shown_character_set_,
         std::nullopt, std::nullopt, std::nullopt,
-        std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
+        std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, translate_};
     const auto active = slots();
     const auto layout = bar;
     // The normal bar's chrome: the product mark at the far left and the hairline after it. An image toolbar draws none of it - its background image is the whole bar, and its alpha decides where the bar drags (ToolbarImageState::drag_at).
@@ -603,6 +607,7 @@ void FloatingToolbarWindow::paint() {
       const bool down = image_.active() && usable && hovered_ == i && pressed_ == i;
       const auto &glyph_color = !usable ? palette_.number
                                 : down  ? palette_.selected_text
+                                : button == kToolbarKoyunTranslate && translate_ ? palette_.accent
                                         : palette_.text;
       if (hovered_ == i && usable) {
         if (image_.active()) {

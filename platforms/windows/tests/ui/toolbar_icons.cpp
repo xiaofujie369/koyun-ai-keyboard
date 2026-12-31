@@ -48,7 +48,7 @@ int main() {
     // 使用 Win7 起自带的微软雅黑，避免不存在的 UI 字体触发逐字回退；字号仍为 macOS 的 0.95，藏文保留独立字体。
     require(std::wcscmp(toolbar_text_font, L"Microsoft YaHei") == 0);
     static_assert(toolbar_glyph_scale == 0.95f);
-    for (int button = kToolbarLanguage; button <= kToolbarInputScheme; ++button)
+    for (int button = kToolbarLanguage; button <= kToolbarKoyunTranslate; ++button)
       for (const std::optional<bool> state :
            {std::optional<bool>{}, std::optional<bool>{true}, std::optional<bool>{false}})
         require(toolbar_icon(button, state).family == nullptr);
@@ -60,7 +60,7 @@ int main() {
       require(text(toolbar_icon(button, std::nullopt), L"?"));
 
     // 模式按钮依赖文字；功能按钮也保留非空标签，缺图标字体时悬浮栏优先画原生矢量图标。
-    for (int button = kToolbarLanguage; button <= kToolbarInputScheme; ++button)
+    for (int button = kToolbarLanguage; button <= kToolbarKoyunTranslate; ++button)
       for (const std::optional<bool> state :
            {std::optional<bool>{}, std::optional<bool>{true},
             std::optional<bool>{false}}) {

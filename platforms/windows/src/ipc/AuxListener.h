@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/KoyunDraft.h"
 #include "AuxMessage.h"
 #include <atomic>
 #include <functional>
@@ -47,6 +48,8 @@ public:
   using KeysSink = std::function<bool(const AuxTypingKeys &)>;
   // TIP 交给应用的一次按下（KeySound），发送方的进程号已经核对过。返回 true 表示按键音或打字特效开着，之后写回的 "OK" 让 TIP 继续发；没有 "OK" 时 TIP 停一阵。只能入队、不能等输入线程。
   using KeySoundSink = std::function<bool(const AuxKeySound &)>;
+  // 译文草稿（common/KoyunDraft.h），发送方的进程号已经核对过。只能入队。
+  using DraftSink = std::function<void(koyun::DraftMessage)>;
   static std::unique_ptr<AuxListener> create(const std::wstring &name,
                                              Sink sink, DWORD &error,
                                              MessageSink message_sink = {},
@@ -55,7 +58,8 @@ public:
                                              MaintenanceSink maintenance = {},
                                              StatisticsSink statistics = {},
                                              KeysSink keys = {},
-                                             KeySoundSink key_sound = {});
+                                             KeySoundSink key_sound = {},
+                                             DraftSink draft = {});
   ~AuxListener();
   AuxListener(const AuxListener &) = delete;
   AuxListener &operator=(const AuxListener &) = delete;
@@ -79,6 +83,7 @@ private:
   StatisticsSink statistics_;
   KeysSink keys_;
   KeySoundSink key_sound_;
+  DraftSink draft_;
   HANDLE cancel_ = nullptr;
   std::thread worker_;
   std::mutex stop_mutex_;

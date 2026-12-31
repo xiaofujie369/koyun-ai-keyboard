@@ -21,7 +21,8 @@ std::unique_ptr<AuxListener> AuxListener::create(const std::wstring &name,
                                                  MaintenanceSink maintenance,
                                                  StatisticsSink statistics,
                                                  KeysSink keys,
-                                                 KeySoundSink key_sound) {
+                                                 KeySoundSink key_sound,
+                                                 DraftSink draft) {
   error = ERROR_SUCCESS;
   if (!sink) {
     error = ERROR_INVALID_PARAMETER;
@@ -45,6 +46,7 @@ std::unique_ptr<AuxListener> AuxListener::create(const std::wstring &name,
   aux->statistics_ = std::move(statistics);
   aux->keys_ = std::move(keys);
   aux->key_sound_ = std::move(key_sound);
+  aux->draft_ = std::move(draft);
   aux->worker_ = std::thread([raw = aux.get()] { raw->run(); });
   return aux;
 }
@@ -112,7 +114,7 @@ void AuxListener::run() {
     }
     const auto message =
         read_message(accepted.connection->handle(),
-                     static_cast<DWORD>(max_aux_message_bytes),
+                     static_cast<DWORD>(koyun::max_draft_message_bytes),
                      aux_read_timeout_ms, cancel_);
     if (message.status == IoStatus::Cancelled)
       return;
@@ -120,6 +122,28 @@ void AuxListener::run() {
       std::lock_guard<std::mutex> lock(stats_mutex_);
       ++stats_.malformed;
       continue;
+    }
+    // 只有草稿可以超过其他消息的长度上限。
+    if (message.frame.size() % sizeof(wchar_t) == 0) {
+      const std::wstring_view view(reinterpret_cast<const wchar_t *>(message.frame.data()),
+                                   message.frame.size() / sizeof(wchar_t));
+      if (auto draft = koyun::parse_draft(view)) {
+        // client 是 (pid << 32) | tid，发送方只能替自己的线程说话。
+        ULONG pid = 0;
+        DWORD peer_error = ERROR_SUCCESS;
+        const bool own = pipe_client_in_session(accepted.connection->handle(), pid, peer_error) &&
+                         static_cast<DWORD>(draft->client >> 32) == pid;
+        if (own && draft_) {
+          try {
+            draft_(std::move(*draft));
+          } catch (...) {
+            callback_failed();
+          }
+        }
+        std::lock_guard<std::mutex> lock(stats_mutex_);
+        ++(own ? stats_.dispatched : stats_.rejected);
+        continue;
+      }
     }
     const auto text =
         aux_text_from_bytes(message.frame.data(), message.frame.size());
