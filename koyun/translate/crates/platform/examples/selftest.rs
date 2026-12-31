@@ -219,6 +219,7 @@ mod imp {
             match k {
                 "focused" => println!("{}", unsafe { GetForegroundWindow() } == h),
                 "focus" => focus(h),
+                "input" => { focus(h); chord(VK_SPACE) }
                 _ if k.starts_with("type ") => { focus(h); type_keys(&k[5..]) }
                 _ => panic!("未知动作"),
             }
