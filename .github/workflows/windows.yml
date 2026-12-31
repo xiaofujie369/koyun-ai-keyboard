@@ -10,6 +10,7 @@ on:
       staged_run: {description: 只打包：用哪次运行编好的输入法, type: string, default: ''}
       panel_run: {description: 只打包：用哪次运行编好的面板, type: string, default: ''}
       installer_run: {description: 只测打字：用哪次运行的安装包, type: string, default: ''}
+      tutorial: {description: 只录教程的打字部分, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: "windows-${{ github.ref }}", cancel-in-progress: true}
 env:
@@ -298,7 +299,16 @@ jobs:
         run: |
           $p = Start-Process (Get-ChildItem dist/*.exe).FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "安装失败 $($p.ExitCode)" }
+      - name: 录教程
+        if: inputs.tutorial
+        timeout-minutes: 12
+        working-directory: koyun/translate
+        env: {LEN: '{"open":10,"type":5.3,"fill":6.8,"plain":9.7}'}
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg --no-progress -y | Select-Object -Last 3; $env:Path += ';C:\ProgramData\chocolatey\bin' }
+          node ../tutorial/windows.mjs target/debug/examples/selftest.exe shots
       - name: 打字
+        if: ${{ !inputs.tutorial }}
         timeout-minutes: 12
         working-directory: koyun/translate
         env: {KOYUN_IME_PROBE: "${{ inputs.installer_run }}"}
