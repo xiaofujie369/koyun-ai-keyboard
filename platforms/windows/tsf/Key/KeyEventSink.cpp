@@ -1268,6 +1268,12 @@ __inline UINT VKeyFromVKPacketAndWchar(UINT vk, WCHAR wch)
 //
 //----------------------------------------------------------------------------
 
+// 按这个键时 Shift 是不是按着。GetAsyncKeyState 是处理这一刻的键盘；应用卡顿时 Shift 可能已经松开，按消息顺序走的 GetKeyState 仍然记得。
+static UINT DraftModifiers()
+{
+    return CaptureIpcModifiers() | ((GetKeyState(VK_SHIFT) & 0x8000) != 0 ? 1u : 0u);
+}
+
 // 翻译状态下，没在组字时本来要放给应用的键归草稿；其余的分类不变。
 BOOL CMetasequoiaIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut,
                                   _Out_writes_(1) WCHAR *pwch, _Out_opt_ _KEYSTROKE_STATE *pKeyState,
@@ -1290,7 +1296,7 @@ BOOL CMetasequoiaIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ 
     const bool windowsKey = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
     const bool chinese =
         _pCompositionProcessorEngine && _pCompositionProcessorEngine->GetIMEMode(_pThreadMgr, _tfClientId) != FALSE;
-    if (!_ClaimDraftKey(code, wch, Global::CharacterModifiers(CaptureIpcModifiers(), wch, code), windowsKey, chinese,
+    if (!_ClaimDraftKey(code, wch, Global::CharacterModifiers(DraftModifiers(), wch, code), windowsKey, chinese,
                         !_DraftHere(), pKeyState, pwch))
     {
         return eaten;
@@ -2154,7 +2160,7 @@ bool CMetasequoiaIME::_ClassifyDeferredKeyDown(_In_ ITfContext *pContext, WPARAM
     const bool windowsKey = replayedKey ? replayedKey->windowsKeyDown
                                         : (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0 ||
                                               (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
-    const UINT modifiers = Global::CharacterModifiers(modifiersDown ? *modifiersDown : CaptureIpcModifiers(),
+    const UINT modifiers = Global::CharacterModifiers(replayedKey && modifiersDown ? *modifiersDown : DraftModifiers(),
                                                       *classifiedWch, *classifiedCode);
     // 排在前面的键多半正要往草稿里加字，这时按草稿非空算：打完字马上按的 Enter 绝不能漏给应用，那会把消息发出去。
     const bool empty =

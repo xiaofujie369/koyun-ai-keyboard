@@ -26,17 +26,9 @@ fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ providers: [
 act(`key-set ${origin} k-e2e-secret`);
 
 // 和用户在 Windows 设置里把它设成默认输入法一样，新开的程序就用它。
-console.log(ps(`$l = New-WinUserLanguageList zh-Hans-CN; $l[0].InputMethodTips.Clear(); $l[0].InputMethodTips.Add('0804:{83E8945E-9AC1-5783-A762-999755F96AC3}{27FA6526-217F-5FA0-9589-6A4449031C6F}'); Set-WinUserLanguageList $l -Force; Get-WinUserLanguageList | Out-String; Get-Process ctfmon,TextInputHost -ErrorAction SilentlyContinue | Out-String`));
+console.log(ps(`$l = New-WinUserLanguageList zh-Hans-CN; $l[0].InputMethodTips.Clear(); $l[0].InputMethodTips.Add('0804:{83E8945E-9AC1-5783-A762-999755F96AC3}{27FA6526-217F-5FA0-9589-6A4449031C6F}'); Set-WinUserLanguageList $l -Force; Get-WinUserLanguageList | Out-String; exit 0`));
 if (process.env.KOYUN_IME_PROBE) console.log(ps(`$d = (Get-ItemProperty 'HKLM:\\SOFTWARE\\Koyun\\KoyunKeyboard').DataDir; $f = "$d\\preferences.json"; for ($i = 0; $i -lt 60 -and -not (Test-Path $f); $i++) { Start-Sleep 1 }; Stop-Process -Name MetasequoiaImeServer,msime-client-settings -Force -ErrorAction SilentlyContinue; if (Test-Path $f) { $j = Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json; ($j | ConvertTo-Json -Depth 3).Substring(0, 600); $j.preferences | Add-Member -Force diagnostic_log ([pscustomobject]@{server=$true; tsf=$true}); $j.preferences | Add-Member -Force default_ime_mode chinese; [IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 50 -Compress)) } else { "没有 $f" }`));
 const loaded = () => ps(`(Get-Process selftest).Modules.FileName -match 'MetasequoiaImeTsf'`).trim();
-
-if (process.env.KOYUN_IME_PROBE) {
-  const { chromium } = await import("playwright-core");
-  const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=80,60", "--window-size=900,640"] });
-  const w = await edge.newPage(); await w.setContent(`<title>KoyunWebTest</title><textarea id=a rows=5 cols=50></textarea>`); await w.click("#a");
-  for (let i = 0; i < 1; i++) { act("web-type nihao"); await wait(1500); shot(`edge-${i}`); act("web-type {SPACE}"); await wait(1500); console.log("Edge:", JSON.stringify(await w.locator("#a").inputValue())); }
-  await edge.close();
-}
 
 let target;
 const open = async (kind) => { target?.kill(); await wait(400); target = spawn(helper, ["--target", kind], { stdio: "inherit" }); await until(() => { act("focus"); return act("focused") === "true"; }, 15000); await wait(1500); check(await until(loaded, 20000), "输入法已加载进目标程序", ps(`(Get-Process selftest).Modules.ModuleName -join ' '`)); await wait(6000); };
@@ -71,13 +63,29 @@ try {
   act("type nihao "); await until(visible); act("type +{ENTER}"); check(await until(() => text() === "你好"), "Shift+Enter：填原文", text()); await clear();
   act("type nihao "); await until(visible); act("type {ESC}"); check(await until(() => !visible()) && text() === "", "Esc：取消，什么都不填", text());
   act("type nihao "); await until(visible); act("type {BACK}"); await wait(300); act("type {BACK}"); check(await until(() => !visible()), "退格删的是草稿", act("float"));
-  act("type nihao,"); await until(visible); await wait(1500); shot("5-comma"); act("type +{ENTER}"); check(await until(() => text() === "你好，"), "中文标点也进草稿", text()); await clear();
+  act("type nihao ,"); await until(visible); await wait(1500); shot("5-comma"); act("type +{ENTER}"); check(await until(() => text() === "你好，"), "中文标点也进草稿", text()); await clear();
 
   broken = true; act("type nihao {ENTER}"); await wait(1500); shot("3-error"); check(text() === "" && visible(), "Key 错误：不填东西，浮窗说明原因", text());
   broken = false; act("type {ENTER}"); check(await until(() => text() === "Hello there"), "再按 Enter 重试成功", text()); await clear();
 
   await open("ime-dark"); act("type nihao "); await until(visible); await wait(1500); shot("4-dark"); const dark = act("float").split(" ").map(Number); check(dark[4] > 200, "黑色窗口：浮窗是浅色", dark);
   act("type {ENTER}"); check(await until(() => text() === "Hello there"), "换个窗口照样能用", text()); await clear();
+
+  // 真的 Edge：网页聊天框的写法，Enter 发送、Shift+Enter 换行。
+  const { chromium } = await import("playwright-core");
+  const edge = await chromium.launch({ channel: "msedge", headless: false, args: ["--window-position=80,60", "--window-size=900,640"] });
+  try {
+    const w = await edge.newPage(); await w.setContent(`<title>KoyunWebTest</title><style>body{background:#111;color:#eee;padding-top:120px}textarea,div{width:500px;height:90px;background:#222;color:#eee;border:1px solid #555;margin:12px}</style><textarea id=a></textarea><div id=b contenteditable></div><script>window.sent=[];window.ups=0;for(const e of [a,b]){e.onkeydown=k=>{if(k.key==="Enter"&&!k.isComposing&&!k.shiftKey){k.preventDefault();sent.push(e.value??e.innerText);e.value!==undefined?e.value="":e.textContent=""}};e.onkeyup=k=>{if(k.key==="Enter")ups++}}</script>`);
+    for (const [id, what] of [["#a", "普通输入框"], ["#b", "富文本框"]]) {
+      const get = () => w.locator(id).evaluate((e) => e.value ?? e.innerText); await w.click(id); await wait(800);
+      act("web-type nihao "); const up = await until(visible); await wait(1500); shot(`edge-${id.slice(1)}`); const at = act("float").split(" ").map(Number);
+      check(up && (await get()).trim() === "", `Edge ${what}：浮窗出现，中文没进网页`, [act("float"), await get()]); check(at[4] > 200, `Edge ${what}：深色网页配浅色浮窗`, at);
+      const before = await w.evaluate(() => [sent.length, ups]); act("web-type {ENTER}"); await until(async () => (await get()).includes("Hello there")); await wait(500);
+      check((await get()).trim() === "Hello there" && JSON.stringify(await w.evaluate(() => [sent.length, ups])) === JSON.stringify(before), `Edge ${what}：填进译文，网页没收到 Enter`, [await get(), before, await w.evaluate(() => [sent.length, ups])]);
+      act("web-type {ENTER}"); check(await until(async () => (await w.evaluate(() => sent.at(-1)))?.trim() === "Hello there"), `Edge ${what}：再按 Enter 网页发送译文`, await w.evaluate(() => sent));
+    }
+  } finally { await edge.close(); }
+  await open("ime");
 
   const n = seen.length; toggle(); await wait(1200); act("type nihao "); check(await until(() => text() === "你好") && !visible(), "关掉翻译：恢复直接上屏", text()); await wait(1200); check(seen.length === n, "关掉后不再联网");
 } catch (e) { check(false, "流程中断", e.message); }

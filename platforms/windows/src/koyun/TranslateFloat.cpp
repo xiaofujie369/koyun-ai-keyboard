@@ -366,14 +366,21 @@ void TranslateFloat::step() {
   }
   if (committing_ && phase_ == Phase::Ready)
     deliver(translation_);
-  // 候选窗开合时让位。
-  if (IsWindowVisible(window_)) {
+  // 候选窗开合时让位；它关掉一小会儿没再打开，就回到光标下面。
+  if (waiting_since_ || IsWindowVisible(window_)) {
     const auto now_at = window_box(FindWindowW(kCandidateClass, nullptr));
     const auto same = [](const std::optional<Box> &a, const std::optional<Box> &b) {
       return a.has_value() == b.has_value() && (!a || (a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom));
     };
     if (!same(now_at, candidates_)) {
       candidates_ = now_at;
+      settle_at_ = now_at ? 0 : now + 300;
+      show();
+    } else if (waiting_since_) {
+      show();
+    } else if (settle_at_ && now >= settle_at_) {
+      settle_at_ = 0;
+      placed_ = false;
       show();
     }
   }
@@ -383,13 +390,22 @@ void TranslateFloat::step() {
 
 void TranslateFloat::hide() {
   placed_ = false;
+  waiting_since_ = settle_at_ = 0;
   if (window_)
     ShowWindow(window_, SW_HIDE);
 }
 
 // 看光标旁边那一小块屏幕是深是浅，只在内存里取个中位数，看完就丢。
 bool TranslateFloat::sample_background(POINT caret, long line) {
-  const int width = static_cast<int>(line * 6), height = static_cast<int>((std::max)(line, 8l));
+  // 只看光标所在的窗口里面，旁边别的窗口不算。先看光标右边，右边没地方就看左边。
+  RECT around{caret.x + 3, caret.y - (std::max)(line, 8l), caret.x + 3 + line * 6, caret.y};
+  if (RECT host{}; GetWindowRect(GetForegroundWindow(), &host)) {
+    if (host.right - around.left < line * 2)
+      around = {caret.x - 3 - line * 6, around.top, caret.x - 3, around.bottom};
+    if (RECT inside{}; IntersectRect(&inside, &around, &host))
+      around = inside;
+  }
+  const int width = around.right - around.left, height = around.bottom - around.top;
   const HDC screen = GetDC(nullptr);
   if (!screen)
     return light_;
@@ -401,7 +417,7 @@ bool TranslateFloat::sample_background(POINT caret, long line) {
   const HBITMAP bitmap = memory ? CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
   if (bitmap && bits) {
     const HGDIOBJ previous = SelectObject(memory, bitmap);
-    if (BitBlt(memory, 0, 0, width, height, screen, caret.x - width / 2, caret.y - height, SRCCOPY)) {
+    if (BitBlt(memory, 0, 0, width, height, screen, around.left, around.top, SRCCOPY)) {
       GdiFlush();
       const auto *pixel = static_cast<const std::uint8_t *>(bits);
       std::vector<int> shades;
@@ -464,6 +480,15 @@ Lines measure(msimeui::DeviceResources &device, const std::wstring &source, cons
 void TranslateFloat::show() {
   if (failed_ || !window_ || !lease_ || draft_.text.empty())
     return;
+  const auto candidates = window_box(FindWindowW(kCandidateClass, nullptr));
+  // 刚选完字，候选窗马上就关：等它关了直接出现在光标下面，不先在它下面闪一下。
+  if (const auto now = GetTickCount64(); !IsWindowVisible(window_) && candidates) {
+    if (!waiting_since_)
+      waiting_since_ = now;
+    if (now - waiting_since_ < 200)
+      return;
+  }
+  waiting_since_ = 0;
   DpiScope dpi;
   if (!device_.EnsureFactories())
     throw std::runtime_error("Translate float factories unavailable");
@@ -485,7 +510,7 @@ void TranslateFloat::show() {
   const std::optional<Box> current = placed_ ? window_box(window_) : std::nullopt;
   const Box box = place_float(caret.x, caret.y, line, px(lines.width + kPadX * 2), px(lines.height()), px(6),
                               {info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom},
-                              window_box(FindWindowW(kCandidateClass, nullptr)), current);
+                              candidates, current);
   if (!sampled_.x && !sampled_.y) {
     light_ = sample_background(caret, line);
     sampled_ = caret;

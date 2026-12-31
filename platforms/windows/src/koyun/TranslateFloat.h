@@ -84,6 +84,8 @@ private:
   std::uint64_t due_at_ = 0;
   bool light_ = true;
   bool placed_ = false;
+  // 首次显示在等候选窗关闭的起点；候选窗关掉后回到光标下面的时刻。0 表示没有。
+  unsigned long long waiting_since_ = 0, settle_at_ = 0;
   float split_ = 0;
   POINT sampled_{};
 
